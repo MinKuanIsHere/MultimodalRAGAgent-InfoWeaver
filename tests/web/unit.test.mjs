@@ -292,6 +292,18 @@ test('SSE：匯入中斷後又重新執行，會讀到最後的結果才關閉',
   assert.deepEqual([state.checks, state.statuses.at(-1)], [1, 'closed']);
 });
 
+test('SSE：匯入結束後才建立的 link 事件，不論早晚都不會讓連線停在進行中', async () => {
+  const script = rerunScript();
+  const last = script.at(-1);
+  const linked = { seq: last.seq + 1, type: 'links.finished', payload: { files: 2, links: 1, ms: 5, error: null } };
+  const { state, send, closed } = jobStream(last.payload);
+  send([...script, linked]);
+  assert.equal(state.seen.length, script.length + 1);
+  await sleep(40);
+  assert.equal(closed(), true);
+  assert.deepEqual([state.checks, state.statuses.at(-1)], [1, 'closed']);
+});
+
 test('SSE：匯入正在重新執行時保持連線，結束後關閉', async () => {
   const script = rerunScript();
   const { state, send, closed } = jobStream({ ...script[7].payload });

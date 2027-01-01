@@ -15,11 +15,21 @@ Its five MCP tools find and show that evidence, and check the citations of your 
 2. `search` for the evidence. Summaries are excerpts. If little is found, use other words or another language.
 3. `read` the full unit before you rely on it. `before` and `after` add the units around it.
    If the result is `truncated`, `how_to_continue` names the next unit to read.
+   `related` lists other files tied to this one, with the reason. If the question may need them, `read` or `view` the
+   `unit_id` given there. You decide. The list itself is not evidence, so a file cannot be cited until you open it.
 4. `view` the picture, page or frame when the answer depends on how something looks. Descriptions can be wrong.
    If a document explains a rule with a diagram, view that page as well.
 5. Compare what the rule says with what is really there, then conclude.
 6. `submit` the answer with its citations. If some are rejected, correct them and submit again.
    Then give the user the accepted answer word for word. Do not reword it or add anything that was not submitted.
+
+## Where the text comes from
+Each unit from `read` has an `origin`:
+- "extracted": taken from the file itself, such as the text of a PDF, a Word file, an email or a note.
+- "ocr" and "vlm": a vision model read a scanned page, or described a picture, a graphic or a video frame.
+  It can be wrong or leave things out. `view` it when exact words, numbers, colours, sizes or positions matter.
+- "asr": a speech model wrote down what was said. Names and numbers can be misheard, and you cannot listen to the
+  recording. Compare them with other files where you can.
 
 ## Citations
 - Write `[unit id]` after each statement it supports, one id per pair of brackets, and list the ids in `citations`.

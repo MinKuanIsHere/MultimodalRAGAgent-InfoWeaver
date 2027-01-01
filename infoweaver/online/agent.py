@@ -9,7 +9,7 @@ from ..core.llm import ModelEmpty, ModelError
 from ..core.models import Run
 from .guide import GUIDE
 from .interface import ToolError, ViewResult
-from .tools import ARGS, DESCRIPTIONS, Tools
+from .tools import ARGS, Tools
 
 log = logging.getLogger(__name__)
 
@@ -26,22 +26,21 @@ USE_TOOLS = ("Your reply did not call a tool, so the user has not received anyth
              "Continue with a tool call, or give the final answer by calling submit.")
 
 
-def _definition(name: str) -> dict[str, Any]:
+OFFERED = ("search", "read", "view", "submit")
+
+
+def definition(name: str, description: str) -> dict[str, Any]:
     schema = ARGS[name].model_json_schema()
     # The loop fills in the run itself.
     schema["properties"].pop("run_id")
     schema["required"] = [field for field in schema.get("required", []) if field != "run_id"]
-    return {"type": "function", "function": {"name": name, "description": DESCRIPTIONS[name], "parameters": schema}}
-
-
-SUBMIT = [_definition("submit")]
-ALL_TOOLS = [_definition(name) for name in ("search", "read", "view")] + SUBMIT
-OFFERED = {tool["function"]["name"] for tool in ALL_TOOLS}
+    return {"type": "function", "function": {"name": name, "description": description, "parameters": schema}}
 
 
 class Agent:
     def __init__(self, core: Core, tools: Tools):
         self._core, self._tools = core, tools
+        self._definitions = [definition(name, tools.descriptions[name]) for name in OFFERED]
         self.timeout: float = RUN_TIMEOUT
 
     async def answer(self, run: Run) -> None:
@@ -72,8 +71,9 @@ class Agent:
             conversation.shorten()
             try:
                 reply = await models.chat(conversation.messages, purpose="agent", model=self._core.settings.agent_model,
-                                          record_thinking=True, tools=ALL_TOOLS if left else SUBMIT,
-                                          max_tokens=MAX_TOKENS, temperature=0)
+                                          record_thinking=True, max_tokens=MAX_TOKENS, temperature=0,
+                                          # Only `submit` once the calls are used up.
+                                          tools=self._definitions if left else self._definitions[-1:])
             except ModelEmpty as exc:
                 # An empty reply is worth another try, but not forever.
                 idle += 1

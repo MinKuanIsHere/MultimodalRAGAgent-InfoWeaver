@@ -148,6 +148,11 @@ export function createReplayData(bundle, { onChange }) {
     if (!imported(source)) throw new DataError('This file is not in the library yet. Replay the upload first.');
     return sourceNow(source);
   }
+  /** 可以顯示的 link：兩個檔案都已經匯入，而且問答當時的內容和現在相同，因為 link 由目前的內容建立。 */
+  function shownLinks() {
+    const ready = new Set(bundle.sources.filter((s) => (current !== UPLOAD || imported(s) && !['queued', 'parsing'].includes(sourceNow(s).status)) && !(inEarlier() && older.ids.has(s.id))).map((s) => s.id));
+    return (bundle.links ?? []).filter(({ ends }) => ends.every((end) => ready.has(end.source_id)));
+  }
   function jobNow({ job }) {
     if (complete(`job:${job.id}`)) return job;
     return { ...job, status: soFar(`job:${job.id}`).length ? 'running' : 'queued', done: 0, failed: 0 };
@@ -178,7 +183,11 @@ export function createReplayData(bundle, { onChange }) {
     hasUnit: (id) => library().hasUnit(id),
     getMarkdown: (id) => library().getMarkdown(id),
     previewNote: (id) => [inEarlier() && older.ids.has(id) && EARLIER, base.previewNote(id)].filter(Boolean).join(' · ') || null,
-    getFeatures: async () => ({ offline: true, online: true, models: true, upload: null }),
+    listLinks: async () => shownLinks(),
+    listSourceLinks: async (id) => shownLinks().filter(({ ends }) => ends.some((end) => end.source_id === id)),
+    /** 不能顯示這個檔案的 link 的原因。 */
+    linksNote: (id) => (inEarlier() && older.ids.has(id) ? 'This question was asked before the file was imported again. The links were made from the current import. Open the file from Sources to see them.' : null),
+    getFeatures: async () => ({ offline: true, online: true, models: true, upload: null, links: true }),
     listJobs: async () => bundle.jobs.filter(({ job }) => !uploads.some((u) => u.job === job.id && !received.has(u.name))).map(jobNow)
       .sort((a, b) => b.created_at.localeCompare(a.created_at)),
     /** History 一開始就有全部的問答。replay 是還沒播放完的重播狀態，用來標示在清單上。 */

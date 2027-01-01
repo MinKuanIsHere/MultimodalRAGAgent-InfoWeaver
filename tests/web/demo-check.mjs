@@ -5,14 +5,15 @@ import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { NAME } from '../../infoweaver/web/js/config.js';
-import { bytes, clock, count, duration, family, fileName, locatorLabel, number, plainText, printable, sourceIdOf, when } from '../../infoweaver/web/js/format.js';
+import { AGENTS, bytes, clock, count, duration, family, fileName, locatorLabel, number, plainText, printable, sourceIdOf, when } from '../../infoweaver/web/js/format.js';
 import { FORMATS, JUDGE, MODELS, OVERVIEW, PACKAGES } from '../../infoweaver/web/js/methods-data.js';
 import { runModel, shownSteps } from '../../infoweaver/web/js/timeline.js';
 import { readEmbedded } from '../../tools/demo/lib.mjs';
 import { EARLIER } from '../../tools/demo/replay-data.js';
 import { statusText } from '../../tools/demo/step-title.js';
-import { diagramProblems, howItWorks, launch, layoutProblems, openPage, shellMoves } from './browser.mjs';
+import { diagramProblems, howItWorks, launch, layoutProblems, openPage, shellMoves, withoutNames } from './browser.mjs';
 import { chineseInDemo } from './chinese-text.mjs';
+import { checkLinks } from './link-check.mjs';
 
 const OPEN_LIMIT = 3000; // 開啟後多久要能操作（毫秒）
 const REACT_LIMIT = 400; // 搜尋與排序的反應時間（毫秒）
@@ -85,6 +86,7 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
   const isOlder = (id) => Boolean(bundle.older?.runs.includes(id));
   const unitsOf = (id) => (isOlder(id) ? before : current);
   let olderRows = 0; // 比對過幾個內容和目前不同的搜尋結果
+  let relatedRows = 0; // 比對過幾個 read 列出的相關檔案
   const uploaded = bundle.uploads.map((u) => bundle.sources.find((s) => s.id === u.source));
   const jobs = new Map(bundle.jobs.map((j) => [j.job.id, j]));
   const library = bundle.sources.filter((s) => !uploaded.includes(s));
@@ -224,6 +226,12 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
       assert.equal(words(text), words(run.answer), `${run.id} 的答案和紀錄不同`);
     }
     assert.deepEqual(await page.locator('.citation').evaluateAll((nodes) => nodes.map((node) => node.dataset.unit)), run.citations, `${run.id} 的引用和紀錄不同`);
+    // read 列出的相關檔案和紀錄相同；之後才開啟的檔案有標示。
+    const related = shownSteps(runModel(events).steps).filter((step) => step.kind === 'tool');
+    assert.deepEqual(await page.locator('.related').evaluateAll((nodes) => nodes.map((node) => [...node.querySelectorAll('.related-file')].map((file) => file.dataset.unit))),
+      related.map((step) => (step.result?.error ? [] : step.result?.related ?? []).map((item) => item.unit_id)).filter((ids) => ids.length), `${run.id} 列出的相關檔案`);
+    assert.equal(await page.locator('.step-listed').count(), related.filter((step) => step.listed).length, `${run.id} 先前列出過的標示`);
+    relatedRows += await page.locator('.related-file').count();
     // 搜尋結果與引用旁的摘要來自這個問答當時的單元。
     const rows = await page.locator('.evidence[data-unit]').evaluateAll((nodes) => nodes.map((node) => [node.dataset.unit, node.querySelector('.ev-text').textContent]));
     for (const [id, text] of rows) {
@@ -303,7 +311,7 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
       report.push(`${name}：影片可以播放，長度 ${clock(length)}`);
     }
     if (kind === 'image') await showing(page);
-    if (!i) await panel.getByRole('button', { name: 'Widen panel to compare side by side' }).click();
+    if (!i) await panel.getByRole('button', { name: 'Narrow panel' }).waitFor(); // 第一次開啟就是寬的
     await shoot(page, `08-file-${i + 1}-evidence`);
     await panel.getByRole('button', { name: 'Markdown', exact: true }).click();
     await panel.locator('.markdown-view .units-list > li').first().waitFor();
@@ -348,21 +356,34 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
     await shoot(page, '01-overview');
     // 流程圖和平台相同，模型名稱來自同一份資料，沒有這個檔案庫的數字。
     const { how, text: spoken, note } = await howItWorks(page);
-    const inDiagram = ({ name, names, access, model, note: extraNote }) => {
+    const inDiagram = ({ name, names, access, model, uses, detail, note: extraNote }) => {
       const used = MODELS.find((m) => m.setting === model);
-      return [name ?? names.join(' / '), access, ...used ? [/\((.+)\)/.exec(used.role)?.[1] ?? used.role, used.name, model.toUpperCase()] : [], extraNote].filter(Boolean);
+      return [name ?? names.join(' / '), access, ...used ? [/\((.+)\)/.exec(used.role)?.[1] ?? used.role, used.name, model.toUpperCase()] : [], uses?.join(', '), detail, extraNote].filter(Boolean);
     };
+    const { store, online } = OVERVIEW;
     assert.deepEqual(how, {
       offline: OVERVIEW.offline.steps.flat().map(inDiagram),
-      online: [[OVERVIEW.online.question], ...[...OVERVIEW.online.agents, ...OVERVIEW.online.steps].map(inDiagram)],
+      store: [store.name, store.engine, ...store.holds, store.beside],
+      online: [[online.question], [online.agent.name, online.agent.pick, ...online.agent.options.flatMap((option, i) => [...i ? ['or'] : [], ...inDiagram(option)])], ...online.steps.map(inDiagram)],
     });
-    assert.doesNotMatch(MODELS.reduce((rest, model) => rest.replaceAll(model.name, ''), JSON.stringify([how, spoken, note])), /\d/, 'How it works 不應該有統計數字');
+    assert.doesNotMatch(withoutNames([how, spoken, note]), /\d/, 'How it works 不應該有統計數字');
     assert.deepEqual(await diagramProblems(page), []);
     await page.locator('.how-section').evaluate((node) => node.scrollIntoView());
     await shoot(page, '02-overview-how-it-works');
     await page.locator('.about').evaluate((node) => node.scrollIntoView());
     const about = await page.locator('.about').innerText();
-    for (const text of ['recorded separately: the upload', when(first.run.started_at), meta.thinking ? 'own notes are included' : 'own notes are not included', story.label, ...story.credits ?? [], ...story.limits ?? [], ...bundle.older ? [EARLIER] : []]) assert.ok(about.includes(text), `About 缺少：${text}`);
+    for (const text of ['recorded separately: the upload', ...[0, -1].map((i) => when(bundle.runs.map(({ run }) => run.started_at).sort().at(i))),meta.thinking ? 'own notes are included' : 'own notes are not included', story.label, ...story.credits ?? [], ...story.limits ?? [], ...bundle.older ? [EARLIER] : []]) assert.ok(about.includes(text), `About 缺少：${text}`);
+    // 錄製時的 agent 與模型由紀錄取得；資料庫與檔案庫的來源也要寫出來。
+    const agents = [...new Set(bundle.runs.map(({ run }) => run.agent))];
+    const models = [...new Set(bundle.runs.flatMap(({ events }) => events.filter((e) => e.type === 'model.called' && e.payload.purpose === 'agent').map((e) => e.payload.model)))];
+    for (const text of [...agents.map((agent) => AGENTS[agent].label.toLowerCase()), ...models, 'SQLite database', `The library has ${count(library.length + uploaded.length, 'file')}`, story.library].filter(Boolean)) assert.ok(about.toLowerCase().includes(text.toLowerCase()), `About 缺少：${text}`);
+    assert.equal(about.includes('not used for these recordings'), agents.every((agent) => agent === 'builtin'), '沒有使用的 agent');
+    // 專案審查的題目不能寫成由模型評分；沒有驗收結果時不說明。
+    const checks = Object.values(bundle.checks ?? {});
+    const reviewed = checks.filter((check) => check.reviewed).length;
+    assert.equal(about.includes('An acceptance check compares'), checks.length > 0);
+    assert.equal(about.includes(`For ${count(reviewed, 'question')}`) &&about.includes('not scored by a model'), reviewed > 0, '專案審查的說明');
+    assert.equal(about.includes('the evaluation model listed in Methods scored the answers'), checks.length > reviewed, '評分模型的說明');
     assert.deepEqual(await page.locator('.repo a').evaluateAll((nodes) => nodes.map((n) => n.href)), story.repo ? [story.repo] : [], 'repo 的連結');
     await shoot(page, '03-overview-about');
 
@@ -373,7 +394,7 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
     const methods = await page.locator('.methods').evaluate((node) => node.textContent);
     for (const text of [...FORMATS, ...MODELS, ...PACKAGES, JUDGE].map(({ name }) => name)) assert.ok(methods.includes(text), `Methods 缺少：${text}`);
     await shoot(page, '04-methods');
-    for (const [i, name] of ['File formats', 'Models', 'Software'].entries()) {
+    for (const [i, name] of ['File formats', 'Models', 'Software', 'Database'].entries()) {
       await page.locator('.on-page').getByRole('button', { name, exact: true }).click();
       await shoot(page, `04-methods-${i + 2}-${name.toLowerCase().replace(' ', '-')}`);
     }
@@ -541,6 +562,10 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
     const text = words(await selected.evaluate((node) => node.textContent));
     assert.ok(text.includes(words(before.get(changed).text).slice(0, 200)), `${changed} 的面板不是當時的內容`);
     await shoot(page, `19-earlier-import-${run.id}`);
+    // link 由目前的內容建立，所以這裡不顯示，並說明原因。
+    await panel.getByRole('button', { name: /^Links/ }).click();
+    await panel.getByText('Links are not shown here').waitFor();
+    assert.equal(await panel.locator('.link-list, .star').count(), 0);
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'detached' });
   }
@@ -642,6 +667,7 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
       assert.ok(later.steps >= run.steps && !later.answers);
     }
     await go(page, 'Sources');
+    await page.getByLabel('Upload replay controls').waitFor(); // 換頁以前，控制列還是問答的，同樣是暫停
     assert.deepEqual(await unchanged('其他重播之後的上傳'), upload);
     // 按鈕在重新顯示內容後保留 focus，可以只用鍵盤操作。
     await openRun(page, a);
@@ -716,6 +742,58 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
     report.push(`${bundle.sources.length} 個檔案都能開啟，單元數正確，只有預覽的檔案有標示，沒有壞掉的圖片；開啟最慢 ${slowest} ms`);
   }
 
+  /** 每個 link 兩端的依據都能開啟；上傳以前沒有它的 link；從問答切到 Links 分頁也可以使用。 */
+  async function linkViews() {
+    if (!bundle.links.length) return;
+    const { page, close } = await open();
+    const tab = page.locator('.panel.on').getByRole('button', { name: /^Links/ });
+    await openRun(page, first.run.id);
+    // 選擇有 link 的引用；都沒有時，第一個引用的分頁會說明。
+    const hasLinks = (id) => bundle.links.some(({ ends }) => ends.some((end) => end.source_id === sourceIdOf(id)));
+    await page.locator('.citation').nth(Math.max(0, first.run.citations.findIndex(hasLinks))).click();
+    await tab.click();
+    await page.locator('.panel.on .links-pane > *').first().waitFor();
+    await shoot(page, '20-answer-links');
+    await page.keyboard.press('Escape');
+    const related = page.locator('.related').first();
+    if (await related.count()) {
+      await related.locator('summary').click();
+      await shoot(page, '21-related-files-listed');
+      const item = related.locator('.related-file').first();
+      const unit = await item.getAttribute('data-unit');
+      await item.click();
+      await page.locator(`.panel.on .units-list > .sel[data-unit="${unit}"]`).waitFor();
+      await page.keyboard.press('Escape');
+    }
+    await go(page, 'Sources');
+    await page.getByRole('group', { name: 'View of all files' }).getByRole('button', { name: 'Links' }).click();
+    await page.locator('.library-links .graph-file').first().waitFor();
+    const shown = async () => {
+      await page.getByRole('group', { name: 'Show links as' }).getByRole('button', { name: 'List' }).click();
+      return page.locator('.link-list.library > li').count();
+    };
+    const between = (sources) => { const ids = new Set(sources.map((s) => s.id)); return bundle.links.filter(({ type, ends }) => type !== 'same_day' && ends.every((end) => ids.has(end.source_id))).length; };
+    const graph = () => page.getByRole('group', { name: 'Show links as' }).getByRole('button', { name: 'Graph' }).click();
+    const wanted = [between(library), between(bundle.sources)];
+    assert.equal(await shown(), wanted[0], '上傳以前的 link');
+    await graph();
+    await finishUpload(page);
+    await page.waitForFunction((n) => Number(document.querySelector('.library-links .links-note').textContent.match(/^\d+/)[0]) === n, wanted[1]);
+    await page.locator('.library-links').evaluate((node) => node.scrollIntoView());
+    await shoot(page, '22-library-links');
+    await page.locator('.library-links .graph-file').first().click();
+    await page.locator('.panel.on .star').waitFor();
+    await shoot(page, '23-file-links');
+    assert.equal(await shown(), wanted[1]);
+    await close();
+    const result = await checkLinks(async () => {
+      const opened = await open({ viewport: { width: 1440, height: 900 } });
+      await importAll(opened.page);
+      return opened;
+    }, bundle.links, bundle.sources);
+    report.push(`${result.links} 個 link、${result.files} 個檔案：清單的類型、理由與依據和 API 相同，開啟兩端的依據 ${result.ends} 次都正確；上傳以前只有 ${wanted[0]} 個（不含 same_day），匯入後 ${wanted[1]} 個`);
+  }
+
   async function layout(width) {
     const { page, close } = await open({ viewport: { width, height: width === 1920 ? 1080 : 844 }, reducedMotion: 'reduce' });
     const visit = async (hash, ready, name) => {
@@ -750,8 +828,30 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
     await finishUpload(page);
     await visit('sources', '.uploads .stages', 'sources');
     await visit(`sources/${encodeURIComponent((uploaded[0] ?? bundle.sources[0]).id)}`, '.panel.on .units-list', 'panel');
+    const linked = bundle.links.find(({ type }) => type !== 'same_day');
+    if (linked) {
+      await visit(`sources/${encodeURIComponent(linked.ends[0].source_id)}?tab=links`, '.panel.on .star', 'file-links');
+      await visit('sources?view=links', '.library-links .graph-file, .library-links .link-list', 'library-links');
+      await page.locator('.library-links').evaluate((node) => node.scrollIntoView());
+      await shoot(page, `width-${width}-library-links`);
+    }
     await visit('skill', '.command', 'skill');
+    if (width >= 1200) await keepsNarrow(page, width);
     await close();
+  }
+
+  /** 面板預設是寬的；按 Narrow 後重新開啟 Demo，仍然是窄的。 */
+  async function keepsNarrow(page, width) {
+    const openFile = async () => {
+      await page.evaluate((to) => { location.hash = to; }, `#/sources/${encodeURIComponent(library[0].id)}`);
+      await page.locator('.panel.on .split').waitFor(); // 可能停在先前開啟的 Links，所以不等 Evidence 的清單
+    };
+    await openFile();
+    await page.getByRole('button', { name: 'Narrow panel' }).click();
+    await page.reload();
+    await openFile();
+    await page.getByRole('button', { name: 'Widen panel to compare side by side' }).waitFor();
+    report.push(`${width} px：面板預設是寬的，按 Narrow 後重新載入仍是窄的`);
   }
 
   assert.deepEqual(chineseInDemo(html), [], '紀錄以外的原始碼或說明有中文');
@@ -761,6 +861,8 @@ export async function checkDemo(browser, path, folder = path.replace(/\.html$/, 
     Promise.all([bundle.runs.slice(0, half), bundle.runs.slice(half)].map(questions)),
     walk(), asking(), isolation(), openEveryFile(), ...[1920, 1440, 1024, 390].map(layout),
   ]);
+  await linkViews();
+  if (relatedRows) report.push(`read 步驟列出的相關檔案和紀錄相同，比對了 ${relatedRows} 個；之後才開啟的檔案標示「Listed as related」`);
   const total = (key) => parts.reduce((n, part) => n + part[key], 0);
   report.push(`History 一開始就有 ${bundle.runs.length} 個問答，不必上傳或按 Ask；${bundle.runs.length} 個問題都能重播，步驟、答案與引用和紀錄相同，點開 ${total('opened')} 個引用都正確`);
   report.push(meta.thinking ? `${total('notes')} 段思考文字的順序與內容和紀錄相同，都標示為未驗證，截斷的有標示` : '沒有收錄思考文字，畫面上也沒有思考的區塊');

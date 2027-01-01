@@ -5,8 +5,17 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 2
-SCHEMA = """
+SCHEMA_VERSION = 3
+# Links between files. Each row has two ends; of a directed link the first end points to the second.
+LINKS = """
+CREATE TABLE links (
+    id TEXT PRIMARY KEY, type TEXT NOT NULL, directed INTEGER NOT NULL, reason TEXT NOT NULL, strength REAL NOT NULL,
+    source_a TEXT NOT NULL REFERENCES sources(id), unit_a TEXT NOT NULL REFERENCES units(id), evidence_a TEXT NOT NULL,
+    source_b TEXT NOT NULL REFERENCES sources(id), unit_b TEXT NOT NULL REFERENCES units(id), evidence_b TEXT NOT NULL
+);
+"""
+UPGRADES = {2: LINKS}  # What a library of this version needs to become the next one.
+SCHEMA = LINKS + """
 CREATE TABLE sources (
     id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, media_type TEXT NOT NULL, sha256 TEXT, size INTEGER NOT NULL,
     status TEXT NOT NULL, error TEXT, parser TEXT
@@ -56,10 +65,25 @@ class Database:
         if version == 0:
             self._connection().executescript(
                 f"BEGIN IMMEDIATE; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;")
+        elif version in UPGRADES:
+            self._upgrade()
         elif version != SCHEMA_VERSION:
             self.close()
             raise RuntimeError(f"{path} has schema {version}, this code needs {SCHEMA_VERSION}. "
                                "Use an empty STATE_DIR and import again.")
+
+    def _upgrade(self) -> None:
+        """Add what is missing, in one transaction. Existing tables are not touched."""
+        try:
+            with self.write() as db:
+                # Read again: another process may have done it while this one waited for its turn.
+                while (version := db.execute("PRAGMA user_version").fetchone()[0]) in UPGRADES:
+                    db.execute(UPGRADES[version])
+                    db.execute(f"PRAGMA user_version = {version + 1}")
+        except sqlite3.Error as exc:
+            self.close()
+            raise RuntimeError(f"{self.path} could not be upgraded to schema {SCHEMA_VERSION}, and nothing was changed: "
+                               f"{exc}") from exc
 
     def _connection(self) -> sqlite3.Connection:
         if not hasattr(self._local, "db"):

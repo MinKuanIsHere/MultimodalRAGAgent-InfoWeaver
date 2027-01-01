@@ -21,7 +21,7 @@ One container with one Python 3.12 service (FastAPI and uvicorn) and ffmpeg. Imp
 ```
 infoweaver/core/      settings, data model, SQLite, events, model client
 infoweaver/api/       FastAPI routes, import queue
-infoweaver/offline/   parsers, evidence units, index
+infoweaver/offline/   parsers, evidence units, index, links between files
 infoweaver/online/    tools, built-in agent, MCP server
 infoweaver/web/       static HTML, CSS and JavaScript, without a build step
 ```
@@ -37,6 +37,8 @@ infoweaver/web/       static HTML, CSS and JavaScript, without a build step
 **locator**, the place of a unit: `page`, `t_start` and `t_end` (seconds), `region` (`[x, y, w, h]` in pixels), `heading`. Fields without a value are left out.
 
 **asset**, a picture that can be viewed: `id`, `source_id`, `kind` (`image`, `page`, `frame`), `path` (relative to `/state`), `width`, `height`, `locator`
+
+**link**, something that two files share: `id`, `type`, `directed`, `reason`, `strength`, `ends` (two entries with `source_id`, `unit_id` and `evidence`). If `directed` is true, the first end points to the second
 
 **job**, one import: `id`, `created_at`, `status` (`queued`, `running`, `finished`, `failed`), `total`, `done`, `failed`. `done` counts only files that can be used, and `done + failed = total`.
 
@@ -59,9 +61,10 @@ infoweaver/web/       static HTML, CSS and JavaScript, without a build step
 | `source.started` | `source_id`, `path` |
 | `source.stage` | `source_id`, `stage` (`parse`, `describe`, `index`), `ms`, `detail` |
 | `source.finished` | `source_id`, `status`, `units`, `assets`, `error`, and optionally `cached` (results taken from the cache) |
+| `links.finished` | `files`, `links`, `ms`, `error` (`null` if it worked). Sent in the stream of the last job, after its `job.finished` |
 | `run.started`, `run.finished` | the run |
 | `tool.called` | `call_id`, `tool`, `args` |
-| `tool.returned` | `call_id`, `tool`, `ms`, `summary`, `unit_ids`, `asset_ids`, `error` |
+| `tool.returned` | `call_id`, `tool`, `ms`, `summary`, `unit_ids`, `asset_ids`, `error`, and for `read` optionally `related`, as the agent saw it |
 | `model.called` | `purpose`, `model`, `ms`, `input_tokens`, `output_tokens`, `error`. The built-in agent adds `thinking` and `thinking_truncated`. Imports add `source_id` |
 
 `thinking` is the reasoning text that the model returned, or the text beside its tool calls if there is none, or `null`. It is recorded as it is, up to 20,000 characters. If it is longer, `thinking_truncated` is true. Recording it does not change what is sent to the model.
@@ -81,6 +84,7 @@ Every call needs a `run_id` and is recorded as events.
 - `submit` accepts only units that `read` or `view` returned in this run. A unit that appeared only in a search result does not count.
 - `view` returns the whole picture by default. A `region` is in pixels of the original picture. `scale` is the number of pixels sent divided by the original pixels.
 - The tools show pictures. They do not measure or judge.
+- `read` adds `related` if the file is linked to others: `[{path, unit_id, type, direction?, reason}]`, strongest first. `unit_id` can be read directly. Being listed does not count as read, so the agent must open the unit before it can cite it.
 - A result can have a `notice`, for example when search is degraded or few calls are left.
 - `search`, `read` and `view` share one limit. `submit` has its own, so an agent can still answer when its searches are used up.
 
@@ -91,6 +95,7 @@ GET  /api/health
 GET  /api/sources                 GET /api/sources/{id}
 GET  /api/sources/{id}/units      GET /api/sources/{id}/markdown
 GET  /api/sources/{id}/raw        GET /api/assets/{id}
+GET  /api/links                   GET /api/sources/{id}/links
 POST /api/ingest  {"path": ""}
 PUT  /api/uploads/{filename}      the body is the file. It is stored and queued for import
 GET  /api/jobs                    GET /api/jobs/{id}
@@ -124,14 +129,41 @@ Each source has `import`, the last finished import, or `null`:
 - `model_calls` includes repeated calls. `unreported_calls` are calls without a usage report. The token totals do not include them.
 - Stages can overlap, so their sum can be larger than `ms`.
 
+## Storage
+
+Everything is in `STATE_DIR`. There is no separate database server and no vector database.
+
+- `infoweaver.db` is one SQLite file, opened with the `sqlite3` module of Python. It holds the sources, units, assets, links, jobs, runs and events, the keyword index (FTS5), and one vector per unit that can be searched, as 32-bit floats.
+- `assets/` has the pictures: PDF pages, images and video frames. The database keeps their paths.
+- `uploads/` has the uploaded files. Other original files stay in `DATA_DIR`.
+- `model-cache/` and `link-cache/` keep results that can be used again. They can be made again from the files.
+
+## File formats
+
+The README lists the tools and models for each format, what each does, and the evidence and place it gives. `origin` tells how the text of a unit was made: `extracted` from the file, `ocr` or `vlm` by the vision model, `asr` by the speech model.
+
+## Links between files
+
+After an import, fixed rules compare the files and store what they share in SQLite. No model is called. There is no tool for links: `read` lists them, and the agent decides whether to open those files.
+
+- Types: `mentions`, `same_conversation`, `same_picture`, `same_view`, `same_audio`, `same_passage`, `same_identifier`, `same_name`, `same_series`, `same_day`, `same_place`. The Methods page explains each one.
+- Only the strongest link between two files is kept, and a file has at most 8.
+- The import does not wait for the links. They are built once, when no other job is waiting. If a restart interrupts this, it is done again at the start.
+- While links are built, or if that fails, the last links stay in use. Links whose units were replaced are left out. A failure does not change the result of the import.
+- `LINKS=off` turns them off. Then `GET /api/health` has `"links": false`, the two paths return an empty array, and the tools behave as without links.
+- `make links` builds them by hand.
+- The rules can miss a connection, and a link can be a coincidence. We have not shown that links make answers more often correct.
+
 ## Search
 
-Keyword search uses SQLite FTS5 with trigrams, so Chinese text can be found too. Vector search compares the query with every vector in SQLite. Reciprocal rank fusion merges the two rankings.
+Keyword search uses SQLite FTS5 with trigrams, so Chinese text can be found too. Vector search reads every vector from SQLite and compares it with the query in NumPy. Reciprocal rank fusion merges the two rankings.
 
 ## Agents
 
+Each run has one agent. All agents use the same five tools.
+
 - **Built-in agent**: a plain loop of tool calls with `AGENT_MODEL`. It calls the tools directly.
-- **Other agents**: connect over MCP to the same service. The web page shows their steps while they work.
+- **Other agents**, such as Codex or Claude Code: connect over MCP to the same service and follow the skill. Their model is set in that agent. The web page shows their steps while they work.
 - Every run has a limit for tool calls.
 
 The text of the web page, the tool summaries and the error messages are in English. Answers use the language of the question.

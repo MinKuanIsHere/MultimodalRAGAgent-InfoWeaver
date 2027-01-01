@@ -41,10 +41,29 @@ async function walk(browser, width) {
   await go('sources', '.table');
   await shoot('sources');
   await page.getByText('Import from the data folder on the server').click();
+  mock.control.holdLinks = true;
   await page.getByRole('button', { name: 'Start import' }).click();
   await page.locator('.job-files > li').nth(2).waitFor();
   await shoot('sources-importing', { whole: true });
   await page.locator('.job').getByText('Last import').waitFor();
+  // 匯入之後建立 link：進行中、失敗與完成。
+  const linked = page.locator('.link-slot');
+  const importing = mock.lastJob();
+  await linked.getByText('Building links between files').waitFor();
+  await shoot('links-building');
+  mock.control.linksError = 'The disk is full.';
+  mock.finishLinks(importing);
+  await linked.getByText('The disk is full.').waitFor();
+  await shoot('links-failed');
+  mock.control.linksError = null;
+  mock.finishLinks(importing);
+  await linked.getByText('after the last import').waitFor();
+  await shoot('links-finished');
+  mock.control.holdLinks = false;
+  await go('sources?view=links', '.library-links .graph-file, .library-links .link-list');
+  await shoot('library-links', { whole: true });
+  await go('sources/src4notes?tab=links', '.panel .star');
+  await shoot('panel-links');
   await go('overview', '.files-card');
 
   // 上傳：完成、匯入中、上傳中、等待與三種失敗。
@@ -83,7 +102,7 @@ async function walk(browser, width) {
     await page.waitForFunction(() => [...document.querySelectorAll('.panel video')].every((v) => v.error || !v.seeking && v.readyState > 1));
     await shoot(name);
   }
-  // 原始內容與 Markdown 對照，以及加寬的面板。
+  // 原始內容與 Markdown 對照，以及另一種寬度的面板。
   for (const [name, id] of [['pdf', 'src1guide-3'], ['image', 'src2panel-2'], ['video', 'src3round-3']]) {
     await go(`sources/${id.replace(/-\d+$/, '')}?unit=${id}`, '.panel .region');
     await page.locator('.panel').getByRole('button', { name: 'Markdown', exact: true }).click();
@@ -92,7 +111,7 @@ async function walk(browser, width) {
     await shoot(`markdown-${name}`);
     if (width > 760) {
       await page.locator('.widen').click();
-      await shoot(`markdown-${name}-wide`);
+      await shoot(`markdown-${name}-other-width`);
       await page.locator('.widen').click();
     }
   }
@@ -125,6 +144,15 @@ async function walk(browser, width) {
     await shoot(`run-panel-${name}`);
     await page.keyboard.press('Escape');
   }
+  // 由回答的引用開啟面板，再切換到 Links；以及 read 步驟列出的相關檔案。
+  await page.locator('.citation').first().click();
+  await regionShown();
+  await page.locator('.panel').getByRole('button', { name: /^Links/ }).click();
+  await page.locator('.panel .star').waitFor();
+  await shoot('run-panel-links');
+  await page.keyboard.press('Escape');
+  await page.locator('.related summary').first().click();
+  await shoot('run-related', { whole: true });
   await page.locator('.run-actions').getByRole('button', { name: 'Replay' }).click();
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.getByLabel('Replay position').fill('9');

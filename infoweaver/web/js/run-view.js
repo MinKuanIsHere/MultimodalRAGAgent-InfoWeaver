@@ -3,6 +3,7 @@ import { h, icon, replace } from './dom.js';
 import {
   AGENTS, TOOLS, UNIT_KINDS, count, duration, elapsed as spent, fileName, locatorLabel, lookup, number, plainText, secondsSince, sourceIdOf,
 } from './format.js';
+import { relatedLabel } from './links.js';
 import { renderMarkdown } from './markdown.js';
 import { metric, tokenMetrics, unreportedNote } from './metrics.js';
 import { runModel, shownSteps } from './timeline.js';
@@ -69,6 +70,28 @@ export function createRunView(data, { open, reading = () => false, stepTitle = (
       h('ul', { class: 'evidence-list' }, ids.slice(0, VISIBLE_EVIDENCE).map(evidenceRow)),
       rest.length > 0 && h('details', {}, h('summary', {}, `${rest.length} more`), h('ul', { class: 'evidence-list' }, rest.map(evidenceRow))),
     ];
+  }
+
+  /** read 列出的相關檔案，預設收起。舊的問答、link 關閉或檔案沒有 link 時，紀錄沒有 related，這時和以前相同。 */
+  function relatedFiles({ related }) {
+    if (!related?.length) return null;
+    return h('details', { class: 'related' }, h('summary', {}, `${count(related.length, 'related file')} listed`),
+      h('ul', { class: 'related-list' }, related.map((item) => {
+        const name = h('b', {}, fileName(item.path));
+        const text = [h('span', { class: 'related-top' }, name, h('span', { class: 'link-type' }, relatedLabel(item))), h('span', { class: 'related-why' }, item.reason)];
+        return h('li', {}, data.hasUnit(item.unit_id)
+          ? h('button', { type: 'button', class: 'related-file', dataset: { unit: item.unit_id }, onclick: () => open(item.unit_id) }, text)
+          : h('div', { class: 'related-file excluded' }, text, h('span', { class: 'related-why' }, 'Not included in the demo')));
+      })),
+      h('p', { class: 'step-sum' }, 'The agent saw these names and reasons after the text. It decides by itself whether to open one.'));
+  }
+
+  function listedNote({ listed }) {
+    if (!listed) return null;
+    const source = h('span', {}, 'another file');
+    nameOf(listed.source).then((name) => { source.textContent = name; });
+    return h('p', { class: 'step-listed' }, h('span', { class: 'listed-mark' }, 'Listed as related'),
+      h('span', {}, `Step ${listed.step} listed this file when it read `, source, '. This shows the order only, not why the agent opened it.'));
   }
 
   function viewedPicture(assetId, unitId, region) {
@@ -158,11 +181,13 @@ export function createRunView(data, { open, reading = () => false, stepTitle = (
           h('b', {}, `${index}. `, stepTitle(step, describe)),
           h('span', { class: 'ms' }, result ? duration(result.ms) : step.abandoned ? 'Not finished' : 'Working…')),
         h('p', { class: 'step-args' }, describeArgs(step)),
+        listedNote(step),
         outcome(step),
         isView && result && h('div', { class: 'shots' }, result.asset_ids.map((id) =>
           viewedPicture(id, result.unit_ids.find((unitId) => unitId === step.args.unit_id) ?? result.unit_ids[0], step.args.region))),
         // 只有一個單元時，畫面本身就是它的連結。
-        result && !(isView && result.asset_ids.length && result.unit_ids.length < 2) && evidenceList(result.unit_ids)));
+        result && !(isView && result.asset_ids.length && result.unit_ids.length < 2) && evidenceList(result.unit_ids),
+        result && !result.error && relatedFiles(result)));
   }
 
   function citationCard(unitId, position) {

@@ -39,15 +39,16 @@ make -C tools/demo public-check-realtime                                        
 
 | 設定 | 用途 |
 |---|---|
-| `STORY` | `stories/*.json`：上方的標示 `label`（必填）、repo 連結 `repo`、分享用的說明 `description`、問題 `question`、資料來源與授權 `credits`、限制 `limits`，使用英文。`runs` 是要收錄的 run id，依順序出現在側欄的 History 與 Ask 的清單，第一個是 `question` 的問答；沒有指定時只使用錄製的那一次 |
+| `STORY` | `stories/*.json`：上方的標示 `label`（必填）、repo 連結 `repo`、分享用的說明 `description`、問題 `question`、檔案庫的來源 `library`（接在 About 的「The library has N files」後面）、資料來源與授權 `credits`、限制 `limits`，使用英文。`runs` 是要收錄的 run id，依順序出現在側欄的 History 與 Ask 的清單，第一個是 `question` 的問答；沒有指定時只使用錄製的那一次 |
 | `BASE_URL` | 讀取紀錄的服務，預設是 `ENV_PORT` 的示範環境。使用狀態的複本時，檔案、上傳與問答都從同一個服務讀取 |
 | `RECORDING` | 上傳的紀錄，預設是 `<ENV_DIR>/recording.json` |
 | `EARLIER_URL` | 較早的服務，用來讀取 `BASE_URL` 沒有的問答。檔案在這些問答之後重新匯入過時，另外收錄當時的單元；從這些問答開啟檔案會看到當時的內容，標示「Earlier import of this file」 |
-| `RESULTS` | 評分輸出的 `results.json`，可以用空白分開多個檔案。只取出每題幾次正確，以及這一次是否正確；沒有指定時不標示 |
+| `RESULTS` | 評分輸出的 `results.json`，可以用空白分開多個檔案。只取出每題幾次正確，以及這一次是否正確；沒有指定時不標示。故事設定的 `unchecked` 列出還沒有評分的 run id，這幾題不標示；其他問答沒有評分結果時會停止。不是由評分模型、而是由專案審查直接對照標準答案的題目，在檔案中加上 `"reviewed": true`，About 會分開說明：`{"items": [{"item": "…", "reviewed": true, "runs": [{"run_id": "…", "correct": true}]}]}` |
 | `THINKING=0` | 完全不收錄模型的思考文字，輸出到 `infoweaver-demo-no-thinking.html`。預設會收錄 |
 
 ### 收錄的內容
 - 檔案庫的所有檔案、完整 Markdown 與全部證據單元。
+- 檔案之間的全部 link，以及 read 步驟當時列出的相關檔案。link 由目前的檔案庫建立，所以從較早的問答開啟後來重新匯入的檔案時，不顯示 link，並說明原因。上傳的重播不包含建立 link 的過程；檔案匯入完成後才出現它的 link。
 - 上傳的檔案，以及 200 KB 以下的圖片、音訊與文字檔，保留完整的原始檔與畫面。其他檔案只有縮小的畫面，頁面標示「Preview only in this demo」。
 - 被引用或看過的畫面最長 1600 px。其他預覽從 720 px 開始，超過 60 MB 時逐步降低；最低時仍超過 80 MB 就停止，不會刪減檔案或問題。圖片使用 AVIF，透明的圖片使用 WebP。
 - 縮小的結果存在 `workspace/demo/previews/`。第一次需要讀取全部原圖，約 1 GB；之後幾秒就能重新產生。
@@ -61,8 +62,8 @@ make -C tools/demo public-check-realtime                                        
 
 ### 檢查
 `make demo` 會自動執行，也可以單獨執行 `make -C tools/demo check`：
-- `verify.mjs`：和 API 逐項比對。收錄的檔案、單元、事件與圖片必須和清單完全相同；思考文字的順序與內容必須和紀錄相同，`THINKING=0` 時必須完全沒有；再確認沒有金鑰、個人路徑或內部網址，Skill 頁和 `README.md`、`SKILL.md` 一致。
-- `tests/web/demo-check.mjs`：從 `file://` 離線開啟，依序完成整個操作流程，核對每個問答的步驟、思考文字、時間、token、答案與引用，確認各個重播互不影響，並留下每一步的截圖。預設在 HTML 旁邊的 `-shots/`，可用 `SHOTS` 調整。
+- `verify.mjs`：和 API 逐項比對。收錄的檔案、單元、link、事件與圖片必須和清單完全相同；思考文字的順序與內容必須和紀錄相同，`THINKING=0` 時必須完全沒有；再確認沒有金鑰、個人路徑或內部網址，Skill 頁和 `README.md`、`SKILL.md` 一致。
+- `tests/web/demo-check.mjs`：從 `file://` 離線開啟，依序完成整個操作流程，核對每個問答的步驟、列出的相關檔案、思考文字、時間、token、答案與引用，逐一開啟每個 link 兩端的依據，確認各個重播互不影響，並留下每一步的截圖。預設在 HTML 旁邊的 `-shots/`，可用 `SHOTS` 調整。
 
 重播預設是 1× 真實速度，不縮短等待。`make -C tools/demo check-realtime` 會以這個速度完整播放上傳與第一個問答，並和紀錄的時間比較。兩者同時進行，需要的時間和較長的紀錄相同。
 

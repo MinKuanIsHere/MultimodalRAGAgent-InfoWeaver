@@ -174,7 +174,7 @@ describe('畫面上的耗時、用量與 Markdown', { concurrency: 4 }, () => {
     await page.locator('.markdown-view li.sel').getByText('src7long-900', { exact: true }).waitFor();
     assert.ok(await parts.count() <= 120, `${await parts.count()}`);
     // 加寬後文字重新換行，選取的一段仍在最上面。
-    for (const name of ['Widen panel to compare side by side', 'Narrow panel']) {
+    for (const name of ['Narrow panel', 'Widen panel to compare side by side']) {
       await page.getByRole('button', { name }).click();
       await page.waitForFunction(() => {
         const [pane, chosen] = ['.markdown-view .units', '.markdown-view li.sel'].map((s) => document.querySelector(s).getBoundingClientRect().top);
@@ -183,20 +183,53 @@ describe('畫面上的耗時、用量與 Markdown', { concurrency: 4 }, () => {
     }
   }));
 
-  test('面板可以加寬成左右並排，重新載入後保留；手機沒有這個按鈕', async () => {
+  const WIDTH_KEY = 'infoweaver-panel-width';
+  const WIDEN = 'Widen panel to compare side by side';
+  /** old：舊版在載入時寫入的值，不代表使用者的選擇。 */
+  for (const old of [null, 'normal']) {
+    test(`面板預設是寬的，按 Narrow 後重新載入仍是窄的；${old ? `瀏覽器存有舊的 ${old}` : '新的瀏覽器'}`, () => scenario({}, async ({ page, go }) => {
+      if (old) await page.addInitScript((value) => localStorage.setItem('infoweaver-panel', value), old);
+      const stored = () => page.evaluate((key) => localStorage.getItem(key), WIDTH_KEY);
+      const width = () => page.locator('.panel').evaluate((node) => node.getBoundingClientRect().width);
+      await go('sources/src1guide?unit=src1guide-3');
+      await page.locator('.panel .region').waitFor();
+      assert.ok(await width() >= 900, '第一次開啟是寬的');
+      assert.equal(await stored(), null, '沒有按過按鈕時不寫入');
+      await page.getByRole('button', { name: 'Narrow panel' }).click();
+      assert.ok(await width() <= 620);
+      await page.reload();
+      await page.getByRole('button', { name: WIDEN }).waitFor();
+      assert.ok(await width() <= 620, '重新載入後仍是窄的');
+      await page.getByRole('button', { name: WIDEN }).click();
+      await page.reload();
+      await page.getByRole('button', { name: 'Narrow panel' }).waitFor();
+      assert.ok(await width() >= 900, '改回寬的也會記住');
+    }, { context: { viewport: { width: 1440, height: 844 }, reducedMotion: 'reduce' } }));
+  }
+
+  test('視窗不夠寬時預設維持窄的，仍可以加寬；視窗變寬時跟著改變，使用者的選擇優先', () => scenario({}, async ({ page, go }) => {
+    await go('sources/src1guide?unit=src1guide-3');
+    await page.getByRole('button', { name: WIDEN }).waitFor();
+    await page.setViewportSize({ width: 1440, height: 844 });
+    await page.getByRole('button', { name: 'Narrow panel' }).waitFor();
+    await page.setViewportSize({ width: 1024, height: 844 });
+    await page.getByRole('button', { name: WIDEN }).click();
+    assert.deepEqual(await page.evaluate(layoutProblems), []);
+    await page.reload();
+    await page.getByRole('button', { name: 'Narrow panel' }).waitFor();
+  }, { context: { viewport: { width: 1024, height: 844 }, reducedMotion: 'reduce' } }));
+
+  test('寬的面板左右並排，1920 px 時不蓋住內容；手機沒有這個按鈕', async () => {
     const boxes = (page) => page.evaluate(() => ['.panel .viewer', '.panel .evidence-pane', '.panel', '.content'].map((s) => { const { left, right, top } = document.querySelector(s).getBoundingClientRect(); return { left, right, top }; }));
     const settled = (page, min) => page.waitForFunction((w) => document.querySelector('.panel.on').getBoundingClientRect().width >= w && !document.getAnimations().length, min);
     await scenario({}, async ({ page, go }) => {
       await go('sources/src1guide?unit=src1guide-3');
       await page.locator('.panel .region').waitFor();
-      await page.getByRole('button', { name: 'Widen panel to compare side by side' }).click();
       await settled(page, 1200);
       const [viewer, pane, panel, content] = await boxes(page);
       assert.ok(viewer.right <= pane.left + 1 && Math.abs(viewer.top - pane.top) < 2, '左右並排');
       assert.ok(content.right <= panel.left + 1, '1920 px 時內容沒有被面板蓋住');
       assert.deepEqual(await page.evaluate(layoutProblems), []);
-      await page.reload();
-      await settled(page, 1200);
       await page.getByRole('button', { name: 'Narrow panel' }).click();
       await page.waitForFunction(() => document.querySelector('.panel').getBoundingClientRect().width <= 720);
     }, { context: { viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' } });

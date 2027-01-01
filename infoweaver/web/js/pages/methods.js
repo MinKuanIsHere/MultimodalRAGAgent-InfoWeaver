@@ -2,8 +2,9 @@
 import { h, icon, replace } from '../dom.js';
 import { TOOLS as TOOL_ICONS } from '../format.js';
 import {
-  ACCESS, CONNECTIONS, FLOWS, FORMATS, JUDGE, LIMITS, MODELS, MODEL_NOTES, PACKAGES, PACKAGE_NOTE, SEARCH, STORE, TOOLS, TOOL_LIMITS, USES,
+  ACCESS, CONNECTIONS, DATABASE, FLOWS, FORMATS, JUDGE, LIMITS, LINKING, MODELS, MODEL_NOTES, PACKAGES, PACKAGE_NOTE, SEARCH, SHARED, STORE, TOOLS, TOOL_LIMITS, useName,
 } from '../methods-data.js';
+import { LINK_TYPES } from '../links.js';
 import { button, chip, pageHead } from '../ui.js';
 
 const list = (items) => h('ul', { class: 'bullets' }, items.map((item) => h('li', {}, item)));
@@ -36,12 +37,17 @@ const pairs = (items) => h('dl', { class: 'card pairs' }, items.map(([name, text
 const SECTIONS = [
   ['Architecture', () => diagram()],
   ['Step by step', () => FLOWS.map(stepTable)],
-  ['File formats', () => table('File formats', ['Format', 'Files', 'How it is read', 'Uses'],
-    FORMATS.map(({ name, suffixes, text, uses }) => [name, suffixes.join(' '), list(text), uses.map((use) => USES[use] ?? use).join(', ')]))],
+  ['File formats', () => [table('File formats', ['Format', 'Files', 'Tools and models, and what each does', 'Evidence', 'Place'],
+    FORMATS.map(({ name, suffixes, uses, evidence, place }) => [name, suffixes.join(' '),
+      h('ul', { class: 'format-uses' }, uses.map(([use, purpose]) => h('li', {}, h('b', {}, useName(use)), h('span', {}, purpose)))), evidence, place])),
+  h('h3', { class: 'sub' }, 'The same for every format'), pairs(SHARED)]],
   ['Models', () => [h('div', { class: 'card intro' }, list(MODEL_NOTES)),
     table('Models', ['Role', 'Default model', 'Used for', 'API it needs', 'License', 'Variable'],
       MODELS.map(({ role, name, text, api, license, setting }) => [role, h('b', {}, name), text, api, license, h('code', {}, setting.toUpperCase())])),
     h('div', { class: 'card judge' }, h('p', {}, chip('Evaluation only', 'orange'), ' ', h('b', {}, JUDGE.name), h('span', { class: 'muted' }, ` ${JUDGE.license}`)), h('p', {}, JUDGE.text))]],
+  ['Database', () => pairs(DATABASE)],
+  ['Links between files', () => [h('div', { class: 'card intro' }, list(LINKING)),
+    table('Link types', ['Type', 'When two files are linked'], Object.values(LINK_TYPES).map(({ label, text }) => [label, text]))]],
   ['Search', () => pairs(SEARCH)],
   ['Five tools', () => [h('ol', { class: 'card method-tools' }, TOOLS.map(([name, text]) => h('li', {}, h('span', { class: `step-ic tool-${name}` }, icon(TOOL_ICONS[name].icon)),
     h('div', {}, h('code', {}, name), h('p', {}, text))))), h('p', { class: 'muted outro' }, TOOL_LIMITS)]],

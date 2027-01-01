@@ -19,6 +19,18 @@ def test_environment_values_get_the_type_of_their_setting(monkeypatch):
     assert Settings.from_env().timeout == 5.0
 
 
+@pytest.mark.parametrize("value, links", [("", True), ("on", True), ("off", False), ("OFF", False)])
+def test_links_are_on_unless_turned_off(monkeypatch, value, links):
+    monkeypatch.setenv("LINKS", value)
+    assert Settings.from_env().links is links
+
+
+def test_an_unclear_switch_stops_the_start(monkeypatch):
+    monkeypatch.setenv("LINKS", "maybe")
+    with pytest.raises(ValueError, match="'maybe'.*on or off"):
+        Settings.from_env()
+
+
 def test_the_model_service_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "secret-value")
     monkeypatch.setenv("LLM_BASE_URL", "http://model.test/v1")

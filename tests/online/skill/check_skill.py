@@ -111,7 +111,10 @@ async def main(folder: Path, url: str) -> int:
 
     report("the format of SKILL.md", format_problems(folder.name, text))
     async with Client(f"{url}/mcp") as client:
-        tools = {tool.name: tool.input_schema for tool in (await client.list_tools()).tools}
+        listed = (await client.list_tools()).tools
+        tools = {tool.name: tool.input_schema for tool in listed}
+        # Optional parts of a result, such as `related`, may not occur in the sample data. The tools describe them.
+        described = {name: None for tool in listed for name in re.findall(r"`([a-z_]+)`", tool.description)}
         try:
             results = await use_every_tool(client)
             report("start, search, read, view and submit over MCP", [])
@@ -119,7 +122,7 @@ async def main(folder: Path, url: str) -> int:
             results = []
             report("start, search, read, view and submit over MCP", [str(exc)])
     report("the tools, parameters and limits in SKILL.md exist",
-           content_problems(text, tools, results, IDLE_LIMIT.seconds // 60))
+           content_problems(text, tools, [*results, described], IDLE_LIMIT.seconds // 60))
     return 1 if failed else 0
 
 

@@ -15,13 +15,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.routing import Route
 
 from ..core import Core, Settings
-from ..core.models import Job, Run, Source, SourceDetail, Unit
+from ..core.models import Job, Link, Run, Source, SourceDetail, Unit
 from ..core.paths import inside, locate
 from ..offline import provider as offline_provider
 from ..offline.interface import Ingestor
 from ..online import interface as tools
 from ..online import provider as online_provider
 from .export import export_run, source_markdown
+from .links import Build, LinkKeeper, build_in_process
 from .queue import ImportQueue
 from .uploads import Uploads
 
@@ -62,12 +63,14 @@ def _file(root: Path, relative: str, media_type: str) -> FileResponse:
 
 def create_app(settings: Settings | None = None,
                ingestor: Callable[[Core], Ingestor | None] = offline_provider.create,
-               online: Callable[[Core], tools.Online | None] = online_provider.create) -> FastAPI:
+               online: Callable[[Core], tools.Online | None] = online_provider.create,
+               build_links: Build = build_in_process) -> FastAPI:
     logging.basicConfig(level=logging.INFO)
     core = Core(settings or Settings.from_env())
     store = core.store
     importer, agent = ingestor(core), online(core)
-    queue = ImportQueue(core, importer) if importer else None
+    links = LinkKeeper(core, build_links) if importer and core.settings.links else None
+    queue = ImportQueue(core, importer, links.refresh if links else lambda: None) if importer else None
     uploads = Uploads(core.settings.uploads_dir, importer.suffixes,
                       core.settings.max_upload_mb * 1024 ** 2) if importer else None
     tasks: set[asyncio.Task] = set()
@@ -86,6 +89,8 @@ def create_app(settings: Settings | None = None,
                 await stack.enter_async_context(agent.lifespan())
             if queue:
                 background(queue.run())
+            if links:
+                background(links.run())
             yield
             for task in tuple(tasks):
                 task.cancel()
@@ -100,7 +105,7 @@ def create_app(settings: Settings | None = None,
     def health() -> dict[str, Any]:
         """`models` tells whether a model service is configured; it does not call the model API."""
         return {"status": "ok", "models": core.settings.models_ready, "offline": bool(importer),
-                "online": bool(agent), "upload": uploads.limits if uploads else None}
+                "online": bool(agent), "upload": uploads.limits if uploads else None, "links": core.settings.links}
 
     @app.get("/api/sources")
     def list_sources() -> list[SourceDetail]:
@@ -122,6 +127,15 @@ def create_app(settings: Settings | None = None,
     def get_raw(source_id: str) -> FileResponse:
         source = _found(store.source(source_id))
         return _file(*locate(core.settings, source.path), source.media_type)
+
+    @app.get("/api/links")
+    def list_links() -> list[Link]:
+        return store.links() if core.settings.links else []
+
+    @app.get("/api/sources/{source_id}/links")
+    def get_links(source_id: str) -> list[Link]:
+        source = _found(store.source(source_id))
+        return store.links(source.id) if core.settings.links else []
 
     @app.get("/api/assets/{asset_id}")
     def get_asset(asset_id: str) -> FileResponse:

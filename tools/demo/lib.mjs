@@ -45,6 +45,7 @@ export function createApi(base) {
   /**
    * 一次匯入的所有事件。伺服器送完舊事件後不會關閉連線；
    * 匯入也可能中斷後接續，所以要等到最後一個事件是 job.finished，而且沒有新的事件。
+   * 不包含 links.finished：link 可能在很久以後才（重新）建立，不是匯入過程的一部分。
    */
   async function jobEvents(id, { idle = 500, timeout = 20_000 } = {}) {
     const stop = new AbortController();
@@ -71,7 +72,8 @@ export function createApi(base) {
         buffer = messages.pop();
         for (const message of messages) {
           const data = message.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5)).join('\n');
-          if (data) events.push(JSON.parse(data));
+          const event = data && JSON.parse(data);
+          if (event && event.type !== 'links.finished') events.push(event);
         }
         pending = reader.read();
       }
@@ -100,12 +102,13 @@ export function pickJobs(jobs, uploads) {
 /**
  * 由評分輸出的 results.json 取得指定問答的驗收結果：{ run id: { correct, total, this_run } }。
  * 只取出這三個數值，不包含標準答案、評分理由或其他問答。
+ * 題目的 reviewed 是 true 時，代表由專案審查直接對照標準答案，不是由評分模型判定；頁面會說明。
  */
 export function acceptance(results, runIds) {
   return Object.fromEntries(runIds.map((id) => {
     const item = results.items.find(({ runs }) => runs.some((r) => r.run_id === id));
     if (!item) throw new Error(`評分結果沒有這次問答：${id}`);
-    return [id, { correct: item.runs.filter((r) => r.correct).length, total: item.runs.length, this_run: item.runs.find((r) => r.run_id === id).correct }];
+    return [id, { correct: item.runs.filter((r) => r.correct).length, total: item.runs.length, this_run: item.runs.find((r) => r.run_id === id).correct, ...(item.reviewed === true && { reviewed: true }) }];
   }));
 }
 

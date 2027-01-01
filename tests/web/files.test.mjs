@@ -5,7 +5,7 @@ import { COLUMNS, filterFiles, sortFiles, usageOf } from '../../infoweaver/web/j
 import { layoutProblems } from './browser.mjs';
 import { post } from './mock-server.mjs';
 import { imports, sources } from './fixtures/content.mjs';
-import { scenario } from './scenario.mjs';
+import { preferNarrow, scenario } from './scenario.mjs';
 
 const SIZES = { src1guide: 900, src2panel: 200, src3round: 7000, src4notes: 40, src5scans: null, src6clips: 60 };
 const files = sources.map((s, i) => ({ ...s, size: SIZES[s.id], units: i === 5 ? undefined : 10 - i, import: imports[s.id] }));
@@ -198,6 +198,7 @@ describe('All files 的畫面', { concurrency: 4 }, () => {
     await Promise.all([
       ...[[1024, 844], [390, 844]].map(([width, height]) => scenario({}, async (s) => { await ready(s); await readable(s.page); }, { context: { viewport: { width, height }, reducedMotion } })),
       ...[[1440, 900], [1920, 1080]].map(([width, height]) => scenario({}, async ({ page, go }) => {
+        await preferNarrow(page);
         await go('sources/src1guide');
         await page.locator('.panel .units-list').waitFor();
         await readable(page);

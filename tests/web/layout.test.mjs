@@ -59,7 +59,7 @@ describe('版面', { concurrency: 4 }, () => {
       assert.deepEqual(await page.evaluate(layoutProblems), [], '面板與問答');
       await page.locator('.panel').getByRole('button', { name: 'Markdown', exact: true }).click();
       await page.locator('.markdown-view li.sel').waitFor();
-      for (const label of ['Markdown', ...(width > 760 ? ['加寬的面板'] : [])]) {
+      for (const label of ['Markdown', ...(width > 760 ? ['另一種寬度的面板'] : [])]) {
         if (label !== 'Markdown') await page.locator('.widen').click();
         assert.deepEqual(await page.evaluate(layoutProblems), [], label);
         assert.deepEqual(await page.evaluate(lowContrast), [], label);

@@ -79,7 +79,7 @@ before(async () => {
   // 評分輸出可以分成多個檔案。
   paths.results = [
     [scored('1', [run, true], ['other1', true])],
-    [scored('2', [id, false], ['other2', true], ['other3', false]), scored('3', [REFUSED, true])],
+    [scored('2', [id, false], ['other2', true], ['other3', false]), { ...scored('3', [REFUSED, true]), reviewed: true }],
   ].map((items, i) => {
     const path = join(folder, `results-${i}.json`);
     writeFileSync(path, JSON.stringify({ items }));
@@ -116,6 +116,10 @@ describe('Demo 網站', { concurrency: 1, timeout: 4 * SLOW.timeout }, () => {
     const [checks, report] = await Promise.all([verify(path, reimported), checkDemo(browser, path)]);
     assert.deepEqual(failed(checks), []);
     assert.match(report.join('\n'), /1 個較早的問答顯示當時的證據並標示；比對了 [1-9]/);
+    assert.equal(bundle.links.length, 4);
+    assert.match(report.join('\n'), /4 個 link、5 個檔案.*開啟兩端的依據 8 次/);
+    assert.match(report.join('\n'), /read 步驟列出的相關檔案和紀錄相同，比對了 [1-9]/);
+    assert.equal(bundle.jobs.some(({ events }) => events.some((e) => e.type === 'links.finished')), false, 'link 可能在很久以後才建立，不是匯入的一部分');
     // 把當時的內容換成目前的內容時，比對會發現。
     const swapped = join(folder, 'swapped.html');
     writeFileSync(swapped, readFileSync(path, 'utf8').replace(JSON.stringify(bundle.older), () => JSON.stringify({ ...bundle.older, units: bundle.units.filter((u) => u.source_id === CHANGED.source) })));
@@ -145,11 +149,12 @@ describe('Demo 網站', { concurrency: 1, timeout: 4 * SLOW.timeout }, () => {
     const write = (name, value) => { writeFileSync(join(folder, name), JSON.stringify(value)); return join(folder, name); };
     const { runs: [run, other] } = JSON.parse(readFileSync(paths.story, 'utf8'));
     const shared = { public: true, label: 'Fictional sample data', description: 'Made-up files & "two" questions.', repo: 'https://example.com/repo', credits: ['Made-up files.'] };
-    const story = write('public.json', { ...shared, runs: [run, other, REFUSED] });
+    const story = write('public.json', { ...shared, runs: [run, other, REFUSED], unchecked: [other] });
     await assert.rejects(build('x', { baseUrl, story, thinking: true }), /公開版不能收錄思考文字/);
     await assert.rejects(build('x', { baseUrl, story: write('no-label.json', { ...shared, label: undefined, runs: [run] }) }), /label/);
     const { path, bundle } = await build('public', { baseUrl, story });
     assert.equal(bundle.sources.some((s) => s.preview), false);
+    assert.deepEqual(bundle.checks, { [run]: { correct: 2, total: 2, this_run: true }, [REFUSED]: { correct: 1, total: 1, this_run: true, reviewed: true } }, '還沒有評分的問答不標示；專案審查的另外標示');
     assert.equal(bundle.runs.some(({ events }) => events.some((e) => 'thinking' in e.payload)), false);
     assert.match(readFileSync(path, 'utf8'), /<meta name="description" content="Made-up files &amp; &quot;two&quot; questions\.">/);
     const [checks, report] = await Promise.all([verify(path, { baseUrl, story }), checkDemo(browser, path)]);
@@ -176,6 +181,7 @@ describe('Demo 網站', { concurrency: 1, timeout: 4 * SLOW.timeout }, () => {
     assert.match(await labelsOf(html.replaceAll(event.ts, '2020-01-01T00:00:00.000Z')), /個事件（/);
     assert.match(await labelsOf(html.replace('"sources":[', '"sources":[{"id":"extra","path":"private.pdf"},')), /檔案的資訊與匯入數字/);
     assert.match(await labelsOf(html.replace('"units":[', '"units":[{"id":"extra-1","source_id":"extra","text":"x"},')), /證據單元和 API 相同/);
+    assert.match(await labelsOf(html.replace('"links":[{', '"links":[{"extra":1,')), /個 link 的類型、理由/);
     const extra = mediaTag('asset', 'extra', { type: 'image/png', bytes: Buffer.from('x') });
     assert.match(await labelsOf(html.replace('</body>', () => `${extra}</body>`)), /圖片 .*和清單完全相同/);
     assert.match(await labelsOf(html.replace('</body>', '<p>http://127.0.0.1:1/</p></body>')), /內部網址.*但出現/);

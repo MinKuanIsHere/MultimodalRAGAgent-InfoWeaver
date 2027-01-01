@@ -4,6 +4,13 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 
+def _switch(value: str) -> bool:
+    try:
+        return {"on": True, "off": False}[value.strip().lower()]
+    except KeyError:
+        raise ValueError(f"A setting is {value!r}, but must be on or off.") from None
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path = Path("/data")
@@ -24,6 +31,7 @@ class Settings:
     ingest_concurrency: int = 2
     max_tool_calls: int = 30
     max_upload_mb: int = 300
+    links: bool = field(default=True, metadata={"parse": _switch})  # Whether files are linked and agents see it.
 
     @property
     def uploads_dir(self) -> Path:
@@ -40,5 +48,5 @@ class Settings:
         for item in fields(cls):
             raw = os.environ.get(item.metadata.get("env", item.name.upper()))
             if raw:
-                values[item.name] = item.type(raw)
+                values[item.name] = item.metadata.get("parse", item.type)(raw)
         return cls(**values)

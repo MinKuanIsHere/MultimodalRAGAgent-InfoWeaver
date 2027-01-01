@@ -12,8 +12,8 @@ import numpy as np
 
 from .db import Database
 from .events import EventLog, now
-from .models import (Agent, Asset, AssetKind, Job, Locator, Run, RunStatus, Source, SourceStatus, Unit, UnitDraft,
-                     UnitKind)
+from .models import (Agent, Asset, AssetKind, Job, Link, LinkEnd, Locator, Run, RunStatus, Source, SourceStatus, Unit,
+                     UnitDraft, UnitKind)
 
 UNIT = "u.id, u.source_id, u.seq, u.kind, u.text, u.locator, u.asset_id, u.origin"
 SOURCE = """SELECT s.*, (SELECT COUNT(*) FROM units u WHERE u.source_id = s.id AND u.pos IS NOT NULL) AS units
@@ -197,6 +197,47 @@ class Store:
         units = {row["rid"]: row for row in self._db.read(
             f"SELECT u.rid, {UNIT} FROM units u WHERE u.rid IN ({_marks(best)})", [rid for _, rid in best])}
         return _hits([{**units[rid], "score": score} for score, rid in best])
+
+    # --- links between files
+
+    def save_links(self, links: Sequence[Link]) -> None:
+        """Replace all links."""
+        with self._db.write() as db:
+            db.execute("DELETE FROM links")
+            db.executemany("INSERT INTO links VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+                (link.id, link.type, link.directed, link.reason, link.strength,
+                 *(value for end in link.ends for value in (end.source_id, end.unit_id, end.evidence))) for link in links])
+
+    def links(self, source_id: str | None = None) -> list[Link]:
+        """All links, or those of one file, strongest first.
+
+        After an import, links are made again in the background. Until then, those to a unit that was replaced are left out.
+        """
+        rows = self._db.read(f"""SELECT l.* FROM links l JOIN units a ON a.id = l.unit_a JOIN units b ON b.id = l.unit_b
+            WHERE a.pos IS NOT NULL AND b.pos IS NOT NULL {"AND ? IN (l.source_a, l.source_b)" if source_id else ""}
+            ORDER BY l.strength DESC, l.type, l.source_a, l.source_b""", [source_id] if source_id else [])
+        return [Link(type=row["type"], directed=row["directed"], reason=row["reason"], strength=row["strength"],
+                     ends=tuple(LinkEnd(source_id=row[f"source_{side}"], unit_id=row[f"unit_{side}"],
+                                        evidence=row[f"evidence_{side}"]) for side in "ab")) for row in rows]
+
+    def last_finished_job(self) -> str | None:
+        rows = self._db.read("SELECT stream FROM events WHERE type = 'job.finished' ORDER BY seq DESC LIMIT 1")
+        return rows[0]["stream"].removeprefix("job:") if rows else None
+
+    def record_links(self, job_id: str, *, ms: int, files: int | None = None, links: int | None = None,
+                     error: str | None = None) -> None:
+        """Note in the job that links were made after it, or why not."""
+        self._events.emit(f"job:{job_id}", "links.finished", {"files": files, "links": links, "ms": ms, "error": error})
+
+    def job_to_link(self) -> str | None:
+        """The last finished job if no links were made after it. An interrupted or failed attempt does not count."""
+        if (job_id := self.last_finished_job()) is None:
+            return None
+        for event in reversed(self._events.list(f"job:{job_id}")):
+            if event.type == "job.finished":
+                return job_id
+            if event.type == "links.finished" and event.payload["error"] is None:
+                return None
 
     # --- jobs
 

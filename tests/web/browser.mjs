@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { MODELS, PACKAGES } from '../../infoweaver/web/js/methods-data.js';
 
 function executable() {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
@@ -98,8 +99,11 @@ export async function shellMoves(page, selector) {
 export const howItWorks = (page) => page.evaluate(() => {
   const clean = (node) => node.textContent.replaceAll('\u00a0', ' ').trim();
   const lane = (name) => [...document.querySelectorAll(`.how-${name} .how-box`)].map((box) => [...box.querySelectorAll('b, span, code')].filter((node) => !node.children.length).map(clean));
-  return { how: { offline: lane('offline'), online: lane('online') }, text: clean(document.querySelector('.how-text')), note: clean(document.querySelector('.how-note')) };
+  const store = [...document.querySelectorAll('.how-store :is(b, span, li, .muted)')].map(clean);
+  return { how: { offline: lane('offline'), store, online: lane('online') }, text: clean(document.querySelector('.how-text')), note: [...document.querySelectorAll('.how-note')].map(clean).join(' ') };
 });
+/** 去掉模型與工具的名稱，用來確認流程圖沒有統計數字。 */
+export const withoutNames = (value) => ['FTS5', ...[...MODELS, ...PACKAGES].map(({ name }) => name)].reduce((rest, name) => rest.replaceAll(name, ''), JSON.stringify(value));
 
 /** 流程圖的位置：方塊不重疊、單字不斷開、資料庫連接兩段，迴圈從 View images 回到 Search。 */
 export const diagramProblems = (page) => page.evaluate(() => {
@@ -150,7 +154,7 @@ export function layoutProblems() {
     if (top < 0 || top >= window.innerHeight) problems.push(`側欄頂端在畫面外：${Math.round(top)}`);
     if (app.scrollHeight > app.clientHeight) problems.push(`內容超出外框 ${app.scrollHeight} > ${app.clientHeight}`);
   }
-  for (const pane of document.querySelectorAll('.main, .panel-body, .units, .history')) {
+  for (const pane of document.querySelectorAll('.main, .panel-body, .units, .links-pane, .history')) {
     if (pane.scrollWidth > pane.clientWidth + 1) problems.push(`${pane.className} 水平捲動 ${pane.scrollWidth} > ${pane.clientWidth}`);
   }
   // 手機全寬的面板會蓋住內容，被蓋住的部分是 inert；收折的側欄只顯示圖示。
@@ -160,7 +164,7 @@ export function layoutProblems() {
   for (const node of scope.querySelectorAll('*')) {
     if (!visible(node)) continue;
     const box = node.getBoundingClientRect();
-    const scrolls = node.parentElement.closest('.md-table, .stage, .track, pre');
+    const scrolls = node.parentElement.closest('.md-table, .stage, .track, .graph-scroll, pre');
     if (!scrolls && box.width > 1 && (box.right > root.clientWidth + 1 || box.left < -1)) problems.push(`超出畫面：${name(node)}`);
     const style = getComputedStyle(node);
     if (node.scrollWidth > node.clientWidth + 1 && node.clientWidth > 1 && ['hidden', 'clip'].includes(style.overflowX) && style.textOverflow !== 'ellipsis') {
@@ -173,7 +177,7 @@ export function layoutProblems() {
     for (const [b, y] of controls.slice(i + 1)) {
       if (a.contains(b) || b.contains(a)) continue;
       // 捲動區內的元素可能被捲到區外，只和同一個捲動區的元素比較。
-      const pane = '.units, .job-files, .stage, .history, .replay-steps, .panel, .main';
+      const pane = '.units, .links-pane, .graph-scroll, .job-files, .stage, .history, .replay-steps, .panel, .main';
       if (a.closest(pane) !== b.closest(pane)) continue;
       const w = Math.min(x.right, y.right) - Math.max(x.left, y.left);
       const ht = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top);

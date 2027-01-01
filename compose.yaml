@@ -21,6 +21,7 @@ services:
       INGEST_CONCURRENCY: ${INGEST_CONCURRENCY:-}
       MAX_TOOL_CALLS: ${MAX_TOOL_CALLS:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-}
+      LINKS: ${LINKS:-}
     volumes:
       - ./infoweaver:/app/infoweaver:ro
       - ${DATA_DIR:?use make}:/data:ro

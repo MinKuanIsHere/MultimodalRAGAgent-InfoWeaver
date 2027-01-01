@@ -64,9 +64,13 @@ class EchoOnline:
             self.core.store.finish_run(run.id, "answered", "done")
 
 
-def bare_app(settings, ingestor=lambda core: None, online=lambda core: None):
+async def no_links(settings):
+    await asyncio.Event().wait()
+
+
+def bare_app(settings, ingestor=lambda core: None, online=lambda core: None, build_links=no_links):
     """An app that does not use the real providers unless a test passes its own."""
-    return create_app(settings, ingestor=ingestor, online=online)
+    return create_app(settings, ingestor=ingestor, online=online, build_links=build_links)
 
 
 @pytest.fixture
@@ -111,7 +115,8 @@ def test_health_tells_whether_a_model_service_is_configured(settings, key, url, 
     from dataclasses import replace
     with TestClient(bare_app(replace(settings, api_key=key, base_url=url)), base_url="http://127.0.0.1") as client:
         assert client.get("/api/health").json() == {
-            "status": "ok", "models": models, "offline": False, "online": False, "upload": None}
+            "status": "ok", "models": models, "offline": False, "online": False, "upload": None,
+            "links": True}
 
 
 def test_missing_providers_answer_501(client):

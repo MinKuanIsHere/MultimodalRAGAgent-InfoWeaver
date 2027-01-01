@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, Protocol
 from pydantic import BeforeValidator, Field, WithJsonSchema, model_serializer
 from starlette.types import ASGIApp
 
-from ..core.models import Agent, Locator, Model, Run, Unit, UnitKind
+from ..core.models import Agent, LinkType, Locator, Model, Run, Unit, UnitKind
 
 REGION_HELP = ("[x, y, w, h] as whole pixels of the original image, with the origin at the top left. "
                "These are not normalized 0-1 or 0-1000 coordinates. "
@@ -89,10 +89,28 @@ class ReadArgs(Model):
     after: Annotated[int, Field(ge=0, le=20, description="Also return this many units after it.")] = 0
 
 
+class RelatedFile(Model):
+    """A link, seen from the file that is read."""
+    path: str
+    unit_id: str  # Where the evidence is in the related file.
+    type: LinkType
+    direction: Literal["to_related", "from_related"] | None = None  # Only for links that have one.
+    reason: str
+
+    @model_serializer(mode="wrap")
+    def _omit_missing_direction(self, handler) -> dict[str, Any]:
+        return {name: value for name, value in handler(self).items() if value is not None}
+
+
 class ReadResult(Noticed):
     units: list[Unit]
     truncated: bool = False
     how_to_continue: str | None = None
+    related: list[RelatedFile] = []  # Strongest first. Listed here, their units do not count as delivered.
+
+    @model_serializer(mode="wrap")
+    def _omit_empty(self, handler) -> dict[str, Any]:
+        return {name: value for name, value in handler(self).items() if value or name not in ("notice", "related")}
 
 
 class ViewArgs(Model):

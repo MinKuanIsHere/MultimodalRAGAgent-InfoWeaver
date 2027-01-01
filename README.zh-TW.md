@@ -11,6 +11,7 @@
 它能做什麼：
 - **保留所有內容的位置**：每一筆證據都知道自己在原始檔案的頁碼、時間或區域。
 - **實際查看畫面**：agent 可以打開頁面、圖片或影片畫面，並放大其中一部分。
+- **連結相關的檔案**：顯示哪些檔案有相同的名稱、圖片、號碼或日期，以及依據在哪裡。
 - **檢查引用**：答案只能引用 agent 在這次問答中打開過的證據。
 - **檔案不足時會說明**：問答可以用「證據不足」結束，不必猜測。
 - **顯示每一步**：網頁列出每次搜尋、閱讀與查看，以及時間和 token 數量。
@@ -23,22 +24,24 @@
 ```mermaid
 flowchart LR
   subgraph Offline["Offline：每個檔案匯入時執行一次"]
-    Files --> Parse --> Describe --> Split --> Index
+    Files --> Parse --> Describe --> Split --> Index --> LinkFiles["Link files"]
   end
-  Index --> Store[("SQLite、畫面檔案、原始檔案")]
-  subgraph Online["Online：每個問題執行一次"]
-    Question --> Search --> Read --> View --> Submit --> CitedAnswer["Cited answer"]
+  LinkFiles --> Store[("SQLite：證據單元、關鍵字索引、向量、link<br>資料夾：圖片、原始檔案")]
+  subgraph Online["Online：每個問題執行一次，由一個 agent 回答：內建的 agent，或透過 MCP 的 Codex / Claude Code"]
+    Question --> Agent --> Search --> Read --> View --> Submit --> CitedAnswer["Cited answer"]
     View -. "證據不足時再次搜尋" .-> Search
   end
-  Store --> Search & Read & View
+  Store --> Search & View
+  Store -- "全文與相關的檔案" --> Read
 ```
 
 - **關鍵字搜尋**：SQLite FTS5（trigram），以 BM25 排序。兩個字的中文詞等太短的詞，改為掃描文字。
 - **語意搜尋**：以 NumPy 計算和所有向量的 cosine similarity，沒有近似索引。
 - **合併**：Reciprocal Rank Fusion，k = 60，兩種排名各取 50 個候選，預設回傳 8 個。embedding 失敗時只用關鍵字，並告知 agent。
+- **檔案之間的 link**：匯入後以固定的規則比對檔案，記錄它們的共同點，例如另一個檔案的名稱、電話號碼、圖片或日期，不使用模型。每個 link 都存在 SQLite，包含理由與兩個檔案中的依據，每個檔案最多 8 個。網頁在檔案旁與整個檔案庫的關聯圖顯示它們。Link 不是第六個工具：`read` 會列出它們，由 agent 決定要不要打開那些檔案，打開後才能引用。
 - **引用檢查**：`submit` 只接受這次問答由 `read` 或 `view` 回傳過的單元，否則退回並說明原因。它能證明 agent 開過來源，不能證明來源支持那句話。
 
-內建的 agent 直接呼叫工具，其他 agent 透過 MCP 使用相同的工具。資料、工具與 API 的說明在 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)（英文）。
+每個問題由一個 agent 回答，所有 agent 都使用相同的五個工具。內建的 agent 直接呼叫工具，使用 `AGENT_MODEL`（預設為 Kimi-K3）。Codex 與 Claude Code 透過 MCP 連線並依照 [skill](#在自己的-agent-使用) 回答，使用該 agent 自己設定的模型。資料、工具與 API 的說明在 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)（英文）。
 
 ## 快速開始
 
@@ -98,9 +101,12 @@ make down
 | `DATA_DIR` | `~/.local/share/infoweaver-demo/data` | 原始檔案的資料夾，唯讀 |
 | `STATE_DIR` | `state/<PORT>` | 資料庫、產生的檔案與上傳的檔案。兩個平台不能共用 |
 | `MAX_UPLOAD_MB` | `300` | 上傳單一檔案的大小上限 |
+| `LINKS` | `on` | 設為 `off` 時不建立檔案之間的 link，agent 也看不到相關檔案 |
 | `ENV_FILE` | `~/.config/infoweaver-demo/.env` | 設定檔。沒有它也能啟動、瀏覽與用關鍵字搜尋，但不能匯入和提問 |
 
 要匯入整個資料夾，先用 `make up DATA_DIR=/path/to/folder` 啟動，再執行 `curl -X POST http://127.0.0.1:8080/api/ingest -H 'Content-Type: application/json' -d '{"path": ""}'`。`DATA_DIR` 最上層的 `uploads` 資料夾不會匯入，這個名稱保留給上傳的檔案。
+
+匯入後會自動建立檔案之間的 link。`make links` 可以手動重新建立。
 
 ### 模型服務
 
@@ -124,17 +130,33 @@ make down
 
 ### 檔案格式
 
-| 格式 | 副檔名 | 方式 | 使用 |
-|---|---|---|---|
-| PDF | `.pdf` | 文字層與每頁 150 DPI 的畫面；掃描頁與文字很少的頁面由視覺模型辨識，有圖的頁面另外描述 | pypdfium2、Vision model |
-| Word | `.docx` | 標題、清單、表格、文字方塊、頁首頁尾與註解；內嵌圖片由視覺模型描述 | python-docx、lxml、Vision model |
-| Images | `.jpg` `.jpeg` `.png` | 保留原尺寸，以最長 1600 px 的複本辨識文字並描述 | Pillow、Vision model |
-| Video | `.mp4` `.m4v` `.mov` `.mkv` `.webm` `.avi` | 每秒取樣 5 格，新內容穩定後保留，最多 120 格；保留的影格由視覺模型描述，聲音轉成逐字稿 | ffmpeg、NumPy、Pillow、Vision model、Speech model |
-| Audio | `.mp3` `.m4a` `.aac` `.wav` `.flac` `.ogg` `.opus` | 轉成 16 kHz 單聲道，在安靜的位置切成最長 5 分鐘，再轉成帶時間的逐字稿 | ffmpeg、NumPy、Speech model |
-| Email | `.eml` | 標頭與內文；附件只列出名稱 | Python standard library |
-| Calendar | `.ics` | 每個項目各自成為一段文字 | Own parser |
-| Markdown | `.md` | 依標題分段，表格與程式碼保持完整 | Own parser |
-| Plain text | `.txt` | 依空行分段 | Own parser |
+| 格式 | 副檔名 | 工具與模型，以及各自的目的 | 產生的依據 | 位置 |
+|---|---|---|---|---|
+| PDF | `.pdf` | **pypdfium2**：取出文字層、書籤與表單欄位，並把每頁畫成約 150 DPI 的畫面<br>**NumPy**：找出頁面中圖表、線稿與圖片的位置<br>**Pillow**：儲存頁面畫面，並製作給視覺模型的縮小複本<br>**Vision model: gemma-4-26B-A4B-it**：辨識沒有可用文字的掃描頁，以及少於 100 個字元但有其他內容的頁面（OCR）；描述其他頁面中的圖表、線稿與圖片 | 檔案中的文字或 OCR，以及圖的描述 | 頁碼與標題，圖另有區域 |
+| Word | `.docx` | **python-docx**：取出標題、清單、表格、文字方塊、頁首、頁尾與內嵌圖片<br>**lxml**：讀取註腳與章節附註<br>**Pillow**：開啟內嵌圖片，並製作給視覺模型的縮小複本<br>**Vision model: gemma-4-26B-A4B-it**：描述內嵌圖片並寫下其中的文字 | 檔案中的文字與表格，以及圖片的描述 | 標題。Word 檔案沒有記錄頁碼 |
+| Images | `.jpg` `.jpeg` `.png` | **Pillow**：把圖片轉正並保留原尺寸，另外製作最長 1600 px 的複本給視覺模型<br>**Vision model: gemma-4-26B-A4B-it**：寫下看得到的文字與描述 | 包含可見文字的描述 | 整張圖片，agent 可以放大其中一個區域 |
+| Video | `.mp4` `.m4v` `.mov` `.mkv` `.webm` `.avi` | **ffmpeg**：每秒取樣 5 格小畫面供比對，並取出選中的原尺寸影格與聲音<br>**NumPy**：選擇要保留的影格：新內容穩定後保留，持續移動的長鏡頭每 8 秒保留一格；去除重複的影格，最多 120 格。聲音的切分和音訊相同<br>**Pillow**：儲存選中的影格，並製作給視覺模型的縮小複本<br>**Vision model: gemma-4-26B-A4B-it**：寫下每個保留影格中看得到的文字與描述<br>**Speech model: Whisper-Large-V3-Turbo**：把語音轉成帶有時間的逐字稿 | 影格的描述與逐字稿 | 影格或語音的時間 |
+| Audio | `.mp3` `.m4a` `.aac` `.wav` `.flac` `.ogg` `.opus` | **ffmpeg**：把聲音轉成 16 kHz 單聲道，並寫出給語音模型的各段檔案<br>**NumPy**：在安靜的位置切成最長 5 分鐘的段落，略過沒有聲音的部分<br>**Speech model: Whisper-Large-V3-Turbo**：把語音轉成帶有時間的逐字稿 | 每段約 45 秒的逐字稿，盡可能在句尾結束 | 開始與結束時間 |
+| Email | `.eml` | **Python standard library**：取出標頭與內文，把 HTML 內文轉成純文字。附件只列出名稱，不索引內容 | 檔案中的文字 | 主旨 |
+| Calendar | `.ics` | **Own parser**：把每個活動或其他項目轉成文字，日期改成容易閱讀的格式 | 檔案中的文字 | 項目的標題 |
+| Markdown | `.md` | **Own parser**：依標題分段，表格與程式碼保持完整 | 檔案中的文字與表格 | 標題 |
+| Plain text | `.txt` | **Own parser**：依空行分段，可讀取 UTF-8 與 UTF-16 | 檔案中的文字 | 在檔案中的順序，沒有頁碼或標題 |
+
+所有格式都相同的步驟：
+- **切分**：以自己的程式切成約 1,500 字元的證據單元，最多 4,000 字元，並保留各自的位置。
+- **關鍵字索引**：以 SQLite FTS5 索引每個單元的文字，供關鍵字搜尋。
+- **向量**：以 embedding 模型 bge-m3 把每個單元轉成向量，供語意搜尋。
+- **Link**：匯入後以自己寫的固定規則比對檔案，記錄它們的共同點，不使用模型。
+
+### 資料庫
+
+- **SQLite**：只有一個檔案 `infoweaver.db`，放在 `STATE_DIR`。SQLite 3.46.1 隨 Python 提供。沒有獨立的資料庫服務，也沒有向量資料庫。
+- **內容**：檔案、證據單元與位置、關鍵字索引、向量、link、圖片的清單、匯入紀錄、問題與答案，以及記錄下來的每一步。
+- **關鍵字索引**：同一個檔案中的 FTS5 資料表，使用 trigram tokenizer。
+- **向量**：每個可以搜尋的單元有一個向量，以 32-bit 浮點數存在同一個檔案的資料表。搜尋時讀出來，以 NumPy 比對。
+- **Link**：一張資料表，包含類型、理由、強度與兩個檔案中的依據。匯入後寫入，`read` 從這裡取得一個檔案的 link。
+- **圖片**：PDF 頁面、圖片與影格是 `STATE_DIR` 的 `assets` 資料夾中的檔案，資料庫記錄它們的路徑與對應的位置。
+- **原始檔案**：留在唯讀的 `DATA_DIR`；上傳的檔案在 `STATE_DIR` 的 `uploads` 資料夾。內容都不會被修改。
 
 ### 模型
 
@@ -155,11 +177,13 @@ make down
 |---|---|
 | `start` | 開始一次問答，取得 id 與次數上限。內建的 agent 不需要它，由平台開始 |
 | `search` | 以關鍵字與語意尋找單元，只回傳摘要，摘要不能引用 |
-| `read` | 讀取單元與前後單元的全文，最多 12,000 字元 |
+| `read` | 讀取單元與前後單元的全文，最多 12,000 字元。也會列出和這個檔案有 link 的檔案與理由；由 agent 決定要不要打開，打開後才能引用 |
 | `view` | 查看畫面或其中一個區域，最長 2,000 px |
 | `submit` | 提交答案與引用，先檢查引用才接受 |
 
 每次問答的 `search`、`read`、`view` 合計 30 次，`submit` 5 次。內建的 agent 最多執行 20 分鐘。
+
+在 `read` 的結果中，有 link 的檔案稱為 `related`。
 
 ### 軟體
 
@@ -184,7 +208,7 @@ make down
 
 ## 在自己的 agent 使用
 
-`skills/infoweaver/` 是一個 agent skill，Codex CLI、Claude Code 和 Hermes CLI 共用同一份。skill 只說明回答問題的流程，檔案和證據都在平台上，由 agent 透過 MCP 取得。因此只安裝 skill 不能回答問題，**平台必須在執行中**（`make up`）。
+`skills/infoweaver/` 是一個 agent skill，Codex CLI 和 Claude Code 共用同一份。skill 只說明回答問題的流程，檔案和證據都在平台上，由 agent 透過 MCP 取得。因此只安裝 skill 不能回答問題，**平台必須在執行中**（`make up`）。
 
 以下指令在自己的專案目錄執行，`REPO` 是這個 repo 的路徑。平台不是使用 8080 時，要一起改網址。
 
@@ -208,7 +232,7 @@ rm -r .claude/skills/infoweaver && claude mcp remove infoweaver              # �
 在 Claude Code 輸入 `/`，清單有 `infoweaver` 就表示 skill 已載入。
 
 ### Hermes CLI
-專案內的 skill 必須在 git repo 裡，並且先信任這個專案。
+目前不支援 Hermes，原因見下方的表格。以下指令供試用：提問前先載入 skill，並關閉工具的延後載入。專案內的 skill 必須在 git repo 裡，並且先信任這個專案。
 ```bash
 mkdir -p .agents/skills && cp -r "$REPO/skills/infoweaver" .agents/skills/   # 安裝 skill
 hermes skills trust                                                          # 信任專案，寫入 ~/.hermes
@@ -220,13 +244,13 @@ rm -r .agents/skills/infoweaver
 
 ### 測試過的範圍
 
-只有 Codex CLI 從安裝到回答都測試過。
+Codex CLI 和 Claude Code 從安裝到回答都測試過。不支援 Hermes CLI。
 
 | | 安裝、確認與移除 | 實際回答問題 |
 |---|---|---|
 | Codex CLI 0.171.0 | 已實測 | 已實測 |
-| Claude Code 2.1.358 | MCP 指令已實測；skill 的載入還沒有 | 還沒有。`AGENT=claude` 的指令依官方文件準備，沒有執行過 |
-| Hermes CLI 0.20.5 | 還沒有，指令來自官方文件 | 還沒有，也沒有自動驗證，因為必須修改 `~/.hermes` |
+| Claude Code 2.1.358 | 已實測 | 已實測 |
+| Hermes CLI 0.20.5 | 必須預先載入 skill，並關閉工具的延後載入 | 不支援。使用 `gemma-4-26B` 時能完成流程，但答案不可靠 |
 
 Claude Code 的 run 在平台上顯示為 `other`。Hermes 可能只會把圖片以檔案路徑交給模型，看不到畫面。
 
@@ -262,7 +286,7 @@ make verify-skill-agent AGENT=codex     # 用真正的 CLI 回答一題，會使
 ## 限制
 
 **回答與檔案**
-- 沒有儲存檔案之間的 link，也沒有 ontology 或 knowledge graph。跨檔案由 agent 多次搜尋後合併，沒有搜尋到的關係會遺漏。
+- 檔案之間的 link 來自固定的規則，例如文字中的檔名、相同的電話號碼、圖片或日期。它們可能遺漏關係，正確的 link 也不一定對問題有幫助。沒有 ontology 或 knowledge graph。我們沒有證明 link 能讓答案更常正確。
 - 沒有 rerank 模型。
 - 描述、OCR 與逐字稿由模型產生，可能有錯；原始畫面保留，agent 可以自己查看。
 - 影片只保留部分影格與語音，很短暫的畫面可能遺漏。
@@ -283,7 +307,7 @@ make verify-skill-agent AGENT=codex     # 用真正的 CLI 回答一題，會使
 
 ```
 infoweaver/core/      設定、資料模型、SQLite、事件、模型 client
-infoweaver/offline/   解析、證據單元、索引
+infoweaver/offline/   解析、證據單元、索引、檔案之間的 link
 infoweaver/online/    五個工具、內建的 agent、MCP server
 infoweaver/api/       HTTP API、匯入佇列、範例資料
 infoweaver/web/       網頁，不需要建置

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { MODELS, OVERVIEW, TOOLS } from '../../infoweaver/web/js/methods-data.js';
-import { howItWorks, layoutProblems } from './browser.mjs';
+import { howItWorks, layoutProblems, withoutNames } from './browser.mjs';
 import { post } from './mock-server.mjs';
 import { ask, isFocused, scenario, videoAt } from './scenario.mjs';
 
@@ -12,30 +12,31 @@ describe('外框、Overview 與 Sources', { concurrency: 4 }, () => {
     await page.locator('.files-card').waitFor(); // 統計已經載入，也不能出現在流程圖
     const { how, text, note } = await howItWorks(page);
     const name = (setting) => MODELS.find((m) => m.setting === setting).name;
+    // agent 只有一個方塊，裡面的選項擇一。
     const wanted = {
-      offline: [['Upload files'], ['Parse'], ['Describe images', 'VLM', name('vision_model'), 'VISION_MODEL'], ['Transcribe speech', 'ASR', name('asr_model'), 'ASR_MODEL'], ['Build the index', 'Embedding', name('embed_model'), 'EMBED_MODEL']],
+      offline: [['Upload files', 'FastAPI'], ['Parse', 'pypdfium2, python-docx, ffmpeg'], ['Describe images', 'VLM', name('vision_model'), 'VISION_MODEL'], ['Transcribe speech', 'ASR', name('asr_model'), 'ASR_MODEL'],
+        ['Build the index', 'Embedding', name('embed_model'), 'EMBED_MODEL', 'SQLite FTS5'], ['Link files', 'Fixed rules, no model']],
+      store: ['Evidence database', 'SQLite', 'Evidence units', 'Keyword index (FTS5)', 'Vectors', 'Links', 'Pictures and original files stay in folders'],
       online: [['Your question'],
-        ['Built-in agent', 'Calls the tools directly', 'LLM', name('agent_model'), 'AGENT_MODEL'], ['Codex / Claude Code / Hermes', 'Connect over MCP', 'Each uses the model set in that agent'],
-        ['Search', 'Embedding', name('embed_model'), 'EMBED_MODEL'], ['Read'], ['View images'], ['Submit an answer with citations']],
+        ['Agent', 'One of these for each question', 'Built-in agent', 'Calls the tools directly', 'LLM', name('agent_model'), 'AGENT_MODEL', 'or', 'Codex / Claude Code', 'Uses the skill, over MCP', 'Model set in that agent'],
+        ['Search', 'Embedding', name('embed_model'), 'EMBED_MODEL', 'SQLite FTS5, NumPy'], ['Read', 'Also lists linked files'], ['View images', 'Pillow'], ['Submit an answer with citations', 'Checks every citation']],
     };
     assert.deepEqual(how, wanted);
-    assert.deepEqual([OVERVIEW.store, OVERVIEW.online.again], ['Evidence database', 'Search again if the evidence is not enough']);
-    assert.equal(await page.locator('.how-store').innerText(), OVERVIEW.store);
+    assert.equal(OVERVIEW.online.again, 'Search again if the evidence is not enough');
     assert.equal(await page.locator('.how-again').innerText(), OVERVIEW.online.again);
     assert.equal(await page.locator('.how-tools code').first().innerText(), TOOLS.map(([tool]) => tool).join(' · '));
     // 螢幕閱讀器讀到的文字有相同的順序；圖本身隱藏，不會讀兩次。
     assert.equal(await page.locator('.how').getAttribute('aria-hidden'), 'true');
-    const order = ['Offline, by the platform', 'Upload files', 'Parse', 'Describe images', name('vision_model'), 'Transcribe speech', name('asr_model'), 'Build the index', name('embed_model'), 'evidence database',
-      'Online, for every question', 'Your question', 'same evidence database', 'Built-in agent', name('agent_model'), 'Codex, Claude Code, Hermes: Connect over MCP', 'Search', 'Read', 'View images', 'Search again', 'Submit an answer'];
+    const order = ['Offline, by the platform', 'Upload files', 'Parse', 'Describe images', name('vision_model'), 'Transcribe speech', name('asr_model'), 'Build the index', name('embed_model'), 'Link files (fixed rules, no model)', 'evidence database',
+      'Online, for every question', 'Your question', 'same evidence database', 'Built-in agent', name('agent_model'), 'Codex, Claude Code: Uses the skill, over MCP', 'Search', 'Read (also lists linked files)', 'View images', 'Search again', 'Submit an answer'];
     let from = 0;
     for (const part of order) {
       const found = text.indexOf(part, from);
       assert.ok(found >= 0, `文字替代內容缺少或順序不對：${part}`);
       from = found + part.length;
     }
-    // 除了模型的名稱，這個區塊沒有任何數字。
-    const all = MODELS.reduce((rest, model) => rest.replaceAll(model.name, ''), JSON.stringify([how, text, note]));
-    assert.doesNotMatch(all, /\d/);
+    // 除了模型與工具的名稱，這個區塊沒有任何數字。
+    assert.doesNotMatch(withoutNames([how, text, note]), /\d/);
     await page.locator('.how-note').getByRole('link', { name: 'Methods' }).click();
     await page.locator('.methods').waitFor();
   }));

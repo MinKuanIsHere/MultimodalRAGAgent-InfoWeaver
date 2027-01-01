@@ -11,6 +11,7 @@ The [live demo](https://minkuanishere.github.io/MultimodalRAGAgent-InfoWeaver/) 
 What it does:
 - **Keeps the place of everything.** Each piece of evidence knows its page, time or region in the original file.
 - **Looks at pictures.** The agent can open a page, an image or a video frame, and zoom in on a part of it.
+- **Links related files.** It shows which files share a name, a picture, a number or a day, and the evidence for it.
 - **Checks citations.** An answer can only cite evidence that the agent opened while answering that question.
 - **Says when the files are not enough.** A question can end with "insufficient evidence" instead of a guess.
 - **Shows every step.** The web page shows each search, read and view, with times and token counts.
@@ -23,22 +24,24 @@ This is a personal project, not a service.
 ```mermaid
 flowchart LR
   subgraph Offline["Offline: once for each file, when it is imported"]
-    Files --> Parse --> Describe --> Split --> Index
+    Files --> Parse --> Describe --> Split --> Index --> LinkFiles["Link files"]
   end
-  Index --> Store[("SQLite, pictures, original files")]
-  subgraph Online["Online: for every question"]
-    Question --> Search --> Read --> View --> Submit --> CitedAnswer["Cited answer"]
+  LinkFiles --> Store[("SQLite: units, keyword index, vectors, links<br>Folders: pictures, original files")]
+  subgraph Online["Online: for every question, with one agent: built-in, or Codex / Claude Code over MCP"]
+    Question --> Agent --> Search --> Read --> View --> Submit --> CitedAnswer["Cited answer"]
     View -. "again if the evidence is not enough" .-> Search
   end
-  Store --> Search & Read & View
+  Store --> Search & View
+  Store -- "text and linked files" --> Read
 ```
 
 - **Keyword search**: SQLite FTS5 with the trigram tokenizer, ranked by BM25. Words that are too short for trigrams, such as two-character Chinese words, are found by scanning the text.
 - **Search by meaning**: cosine similarity with every stored vector, in NumPy. There is no approximate index.
 - **Merging**: Reciprocal Rank Fusion with k = 60, over the best 50 candidates of each ranking. It returns 8 units by default. If embedding fails, search continues with keywords only, and the agent is told.
+- **Links between files**: after an import, fixed rules compare the files and store what they share, for example the name of another file, a phone number, a picture or a day. No model is used. Every link is stored in SQLite with a reason and the evidence in both files, and a file has at most 8. The web page shows them next to each file and as a graph of the library. Links are not a sixth tool: `read` lists them, and the agent decides whether to open those files. It can cite them only after that.
 - **Citation check**: `submit` only accepts units that `read` or `view` returned in this run. Otherwise it rejects the answer and gives the reason. This proves that the agent opened the source, not that the source supports the sentence.
 
-The built-in agent calls the tools directly. Other agents reach the same tools over MCP. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes the data, the tools and the API.
+Each question is answered by one agent, and every agent uses the same five tools. The built-in agent calls them directly and uses `AGENT_MODEL` (Kimi-K3 by default). Codex and Claude Code reach them over MCP, follow the [skill](#use-it-from-your-own-agent), and use the model set in that agent. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes the data, the tools and the API.
 
 ## Quick start
 
@@ -98,9 +101,12 @@ make down
 | `DATA_DIR` | `~/.local/share/infoweaver-demo/data` | A folder with original files, mounted read-only |
 | `STATE_DIR` | `state/<PORT>` | The database, generated files and uploads. Two platforms cannot share it |
 | `MAX_UPLOAD_MB` | `300` | Largest file that can be uploaded |
+| `LINKS` | `on` | `off` stops linking files, and agents no longer see related files |
 | `ENV_FILE` | `~/.config/infoweaver-demo/.env` | The settings file. Without it you can start, browse and search by keyword, but not import files or ask questions |
 
 To import a whole folder, start with `make up DATA_DIR=/path/to/folder`, then run `curl -X POST http://127.0.0.1:8080/api/ingest -H 'Content-Type: application/json' -d '{"path": ""}'`. A folder named `uploads` at the top of `DATA_DIR` is skipped, because that name is used for uploaded files.
+
+Files are linked by themselves after an import. `make links` does it again by hand.
 
 ### Model service
 
@@ -124,17 +130,33 @@ The **Methods** page of the platform shows the same facts step by step. A test c
 
 ### File formats
 
-| Format | Files | How it is read | Uses |
-|---|---|---|---|
-| PDF | `.pdf` | Takes the text layer with its headings, bookmarks and form fields. Makes a picture of every page at 150 DPI. Scanned pages, and pages with fewer than 100 characters and something else on them, are read by the vision model (OCR). Pages with charts, drawings or pictures also get a description of them. | pypdfium2, Vision model |
-| Word | `.docx` | Takes headings, lists, tables, text boxes, headers, footers and notes. Embedded pictures are described by the vision model. A Word file does not store page numbers, so the place is the heading. | python-docx, lxml, Vision model |
-| Images | `.jpg` `.jpeg` `.png` | Keeps the picture at full size. The model gets a copy with a long side of at most 1,600 pixels. The vision model writes the visible text and a description. | Pillow, Vision model |
-| Video | `.mp4` `.m4v` `.mov` `.mkv` `.webm` `.avi` | Looks at 5 small frames per second and keeps a frame when new content has settled on screen. Long moving shots give a frame every 8 seconds. Repeated frames are dropped. A video keeps at most 120 frames. Each kept frame is taken again at full size and described by the vision model. The sound track is transcribed in the same way as audio. | ffmpeg, NumPy, Pillow, Vision model, Speech model |
-| Audio | `.mp3` `.m4a` `.aac` `.wav` `.flac` `.ogg` `.opus` | Converts to mono at 16 kHz and cuts at quiet moments into parts of at most 5 minutes. Silent parts are skipped. The speech model returns text with times. A unit covers about 45 seconds and ends with a sentence. | ffmpeg, NumPy, Speech model |
-| Email | `.eml` | Takes the headers and the body. An HTML body becomes plain text. Attachments are listed by name. Their contents are not indexed. | Python standard library |
-| Calendar | `.ics` | Each event or other entry becomes its own text, with readable dates and the title as heading. | Own parser |
-| Markdown | `.md` | Splits at headings. Tables and code blocks stay together. | Own parser |
-| Plain text | `.txt` | Splits at empty lines. Reads UTF-8 and UTF-16. | Own parser |
+| Format | Files | Tools and models, and what each does | Evidence | Place |
+|---|---|---|---|---|
+| PDF | `.pdf` | **pypdfium2**: Takes out the text layer, bookmarks and form fields, and draws every page as a picture at about 150 DPI.<br>**NumPy**: Finds where charts, drawings and pictures are on the page.<br>**Pillow**: Saves the page pictures, and makes smaller copies for the vision model.<br>**Vision model: gemma-4-26B-A4B-it**: Reads scanned pages without usable text, and pages with fewer than 100 characters and something else on them (OCR). Describes the charts, drawings and pictures on other pages. | Text from the file or from OCR, and descriptions of graphics | Page and heading, and the region of graphics |
+| Word | `.docx` | **python-docx**: Takes out headings, lists, tables, text boxes, headers, footers and embedded pictures.<br>**lxml**: Reads footnotes and endnotes.<br>**Pillow**: Opens the embedded pictures, and makes smaller copies for the vision model.<br>**Vision model: gemma-4-26B-A4B-it**: Describes the embedded pictures and writes down their text. | Text and tables from the file, and descriptions of pictures | Heading. A Word file does not store page numbers |
+| Images | `.jpg` `.jpeg` `.png` | **Pillow**: Turns the picture upright and keeps it at full size. Makes a copy for the vision model with a long side of at most 1,600 pixels.<br>**Vision model: gemma-4-26B-A4B-it**: Writes down the visible text and a description. | A description with the visible text | The whole picture. The agent can zoom in on a region |
+| Video | `.mp4` `.m4v` `.mov` `.mkv` `.webm` `.avi` | **ffmpeg**: Takes out 5 small frames per second to compare, the chosen frames at full size, and the sound.<br>**NumPy**: Chooses the frames to keep: when new content has settled on screen, and every 8 seconds in long moving shots. Drops repeated frames and keeps at most 120. Cuts the sound as for audio.<br>**Pillow**: Saves the chosen frames, and makes smaller copies for the vision model.<br>**Vision model: gemma-4-26B-A4B-it**: Writes down the visible text and a description of each kept frame.<br>**Speech model: Whisper-Large-V3-Turbo**: Turns the speech into a transcript with times. | Descriptions of frames, and a transcript | The time of the frame or of the speech |
+| Audio | `.mp3` `.m4a` `.aac` `.wav` `.flac` `.ogg` `.opus` | **ffmpeg**: Converts the sound to mono at 16 kHz, and writes the parts for the speech model.<br>**NumPy**: Cuts at quiet moments into parts of at most 5 minutes, and leaves out silent parts.<br>**Speech model: Whisper-Large-V3-Turbo**: Turns the speech into a transcript with times. | A transcript in passages of about 45 seconds that end with a sentence where possible | Start and end time |
+| Email | `.eml` | **Python standard library**: Takes out the headers and the body, and turns an HTML body into plain text. Lists attachments by name. Their contents are not indexed. | Text from the file | Subject |
+| Calendar | `.ics` | **Own parser**: Turns each event or other entry into text with readable dates. | Text from the file | Title of the entry |
+| Markdown | `.md` | **Own parser**: Splits at headings, and keeps tables and code blocks together. | Text and tables from the file | Heading |
+| Plain text | `.txt` | **Own parser**: Splits at empty lines. Reads UTF-8 and UTF-16. | Text from the file | The order in the file. There are no pages or headings |
+
+The same for every format:
+- **Split**: Our own code makes evidence units of about 1,500 characters, never more than 4,000, and keeps the place of each.
+- **Keyword index**: SQLite FTS5 indexes the text of every unit, for search by keyword.
+- **Vectors**: The embedding model, bge-m3, turns every unit into a vector, for search by meaning.
+- **Links**: Fixed rules in our own code compare the files after the import and store what they share. No model is used.
+
+### Database
+
+- **SQLite**: One file, `infoweaver.db`, in `STATE_DIR`. SQLite 3.46.1 comes with Python. There is no separate database server and no vector database.
+- **Contents**: Files, evidence units with their places, the keyword index, vectors, links, the list of pictures, imports, questions with their answers, and every recorded step.
+- **Keyword index**: An FTS5 table with the trigram tokenizer, in the same file.
+- **Vectors**: One vector for each unit that can be searched, stored as 32-bit floats in a table of the same file. A search reads them and compares them with NumPy.
+- **Links**: A table with the type, the reason, the strength, and the evidence unit in both files. It is filled after the imports, and `read` returns the links of a file from it.
+- **Pictures**: PDF pages, images and video frames are files in the `assets` folder of `STATE_DIR`. The database keeps where they are and which place they show.
+- **Original files**: They stay in `DATA_DIR`, which is read-only. Uploads are in the `uploads` folder of `STATE_DIR`. They are never changed.
 
 ### Models
 
@@ -155,11 +177,13 @@ These are the defaults. Each can be changed with its environment variable. To ch
 |---|---|
 | `start` | Begins a run for one question. Returns its id and the call limits. The built-in agent does not need it, because the platform starts the run. |
 | `search` | Finds units by keyword and by meaning. Returns excerpts, not evidence that can be cited. |
-| `read` | Returns the full text of a unit, and its neighbours within 12,000 characters. |
+| `read` | Returns the full text of a unit, and its neighbours within 12,000 characters. Also lists the files linked to this one, with the reasons. The agent decides whether to open them, and has to open one before it can cite it. |
 | `view` | Returns the picture, or one region of it, with a long side of at most 2,000 pixels. |
 | `submit` | Ends the run with the answer. Every citation is checked first. |
 
 A run has 30 calls for search, read and view together, and 5 calls for submit. The built-in agent stops after 20 minutes.
+
+In the result of `read`, the linked files are called `related`.
 
 ### Software
 
@@ -184,7 +208,7 @@ Versions marked "from" are not fixed by this project. They are the versions seen
 
 ## Use it from your own agent
 
-`skills/infoweaver/` is an agent skill. Codex CLI, Claude Code and Hermes CLI use the same one. The skill only explains how to answer. The files and the evidence stay in the platform, and the agent gets them over MCP. So the skill alone cannot answer anything: **the platform must be running** (`make up`).
+`skills/infoweaver/` is an agent skill. Codex CLI and Claude Code use the same one. The skill only explains how to answer. The files and the evidence stay in the platform, and the agent gets them over MCP. So the skill alone cannot answer anything: **the platform must be running** (`make up`).
 
 Run these commands in your own project folder. `REPO` is the path of this repository. Change the address if your platform does not use port 8080.
 
@@ -208,7 +232,7 @@ rm -r .claude/skills/infoweaver && claude mcp remove infoweaver              # r
 Type `/` in Claude Code. The skill is loaded if `infoweaver` is in the list.
 
 ### Hermes CLI
-The project must be a git repository, and you must trust it before its skills load.
+Hermes is not supported yet, see the table below. These commands are for trying it. Load the skill before you ask, and turn off the setting that loads tools only when they are needed. The project must be a git repository, and you must trust it before its skills load.
 ```bash
 mkdir -p .agents/skills && cp -r "$REPO/skills/infoweaver" .agents/skills/   # install the skill
 hermes skills trust                                                          # trust the project, changes ~/.hermes
@@ -220,13 +244,13 @@ rm -r .agents/skills/infoweaver
 
 ### What has been tested
 
-Only Codex CLI has been tested from setup to answer.
+Codex CLI and Claude Code have been tested from setup to answer. Hermes CLI is not supported.
 
 | | Install, check and remove | Answer a question |
 |---|---|---|
 | Codex CLI 0.171.0 | Tested | Tested |
-| Claude Code 2.1.358 | MCP commands tested, loading the skill not yet | Not yet. The commands for `AGENT=claude` follow the official documentation and have never been run |
-| Hermes CLI 0.20.5 | Not yet. The commands come from the official documentation | Not yet, and there is no automatic check, because it would have to change `~/.hermes` |
+| Claude Code 2.1.358 | Tested | Tested |
+| Hermes CLI 0.20.5 | Works only with the skill loaded in advance and deferred tool loading turned off | Not supported. With `gemma-4-26B` it completed the steps, but the answers were not reliable |
 
 Runs by Claude Code appear as `other` on the platform. Hermes may pass pictures to the model as file paths only, so the model may not see them.
 
@@ -262,7 +286,7 @@ Each row is the most recent test of that set.
 ## Limits
 
 **Answers and files**
-- No links between files are stored, and there is no ontology and no knowledge graph. The agent searches several times and combines what it finds, so it can miss a connection that it does not search for.
+- Links between files come from fixed rules, such as a file name in a text, a shared phone number, the same picture or the same day. They can miss a connection, and a true link does not have to help with a question. There is no ontology and no knowledge graph. We have not shown that links make answers more often correct.
 - There is no reranking model.
 - Descriptions, OCR and transcripts are written by models and can be wrong. The original picture stays available, so the agent can look for itself.
 - A video is known by its kept frames and its speech. Something that shows only briefly can be missed.
@@ -283,7 +307,7 @@ Each row is the most recent test of that set.
 
 ```
 infoweaver/core/      settings, data model, SQLite, events, model client
-infoweaver/offline/   parsers, evidence units, index
+infoweaver/offline/   parsers, evidence units, index, links between files
 infoweaver/online/    the five tools, the built-in agent, the MCP server
 infoweaver/api/       HTTP API, import queue, sample data
 infoweaver/web/       the web page, without a build step

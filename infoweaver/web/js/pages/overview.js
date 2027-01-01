@@ -9,7 +9,8 @@ const FEATURES = [
   ['units', 'orange', 'Traceable evidence', 'Every piece of content remembers its page, time or region in the original file.'],
   ['view', 'blue', 'Looks at pictures', 'Pages, images and video frames can be opened and inspected, not only their text.'],
   ['submit', 'green', 'Checked citations', 'An answer can only cite evidence the agent has read or looked at.'],
-  ['model', 'purple', 'Works with your agent', 'Use the built-in agent, or connect Codex and Hermes over MCP.'],
+  ['link', 'blue', 'Links between files', 'Shows which files share a name, a picture or a number, with the reason.'],
+  ['model', 'purple', 'Works with your agent', 'Use the built-in agent, or connect Codex or Claude Code over MCP.'],
 ];
 
 function typeBar(sources) {

@@ -1,7 +1,8 @@
 """The data model from docs/ARCHITECTURE.md. Change that document first."""
+import hashlib
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_serializer
 
 SourceStatus = Literal["queued", "parsing", "indexed", "partial", "failed"]
 UnitKind = Literal["text", "table", "image", "page", "frame", "transcript"]
@@ -12,8 +13,10 @@ Agent = Literal["builtin", "codex", "hermes", "other"]
 RunStatus = Literal["running", "answered", "insufficient", "failed"]
 EventType = Literal[
     "job.started", "job.finished", "source.started", "source.stage", "source.finished",
-    "run.started", "run.finished", "tool.called", "tool.returned", "model.called",
+    "run.started", "run.finished", "tool.called", "tool.returned", "model.called", "links.finished",
 ]
+LinkType = Literal["mentions", "same_conversation", "same_picture", "same_view", "same_audio", "same_passage",
+                   "same_identifier", "same_name", "same_series", "same_day", "same_place"]
 
 
 class Model(BaseModel):
@@ -101,6 +104,27 @@ class Asset(Model):
     width: int
     height: int
     locator: Locator = Locator()
+
+
+class LinkEnd(Model):
+    source_id: str
+    unit_id: str  # Where the evidence is. The first unit when it is in the name or the properties of the file.
+    evidence: str  # The words or values in this file, as they are there.
+
+
+class Link(Model):
+    """Why two files belong together. There is at most one for every two files."""
+    type: LinkType
+    ends: tuple[LinkEnd, LinkEnd]
+    directed: bool = False  # Whether the first end points to the second, such as a text that names the other file.
+    reason: str
+    strength: float  # Orders the links of a file. Only comparable within one library.
+
+    @computed_field
+    @property
+    def id(self) -> str:
+        """Depends only on the type and the files, so it stays when the links are made again."""
+        return hashlib.sha256(" ".join([self.type, *(end.source_id for end in self.ends)]).encode()).hexdigest()[:12]
 
 
 class Job(Model):

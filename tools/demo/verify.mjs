@@ -83,6 +83,7 @@ export async function verifyDemo({ baseUrl, earlierUrl, path, story: storyPath, 
     ? `${older.runs.length} 個較早的問答：當時的 ${older.sources.length} 個檔案與 ${older.units.length} 個單元和較早的服務相同，原始檔與畫面沒有改變` : '所有問答都使用目前的檔案庫');
   check(isDeepStrictEqual(plain, wanted.sources),`${plain.length} 個檔案的資訊與匯入數字和 API 相同，沒有清單以外的檔案`);
   check(isDeepStrictEqual(bundle.units, wanted.units), `${bundle.units.length} 個證據單元和 API 相同`);
+  check(isDeepStrictEqual(bundle.links, wanted.links), `${bundle.links?.length ?? 0} 個 link 的類型、理由與兩端的依據和 API 相同`);
   const data = createEmbeddedData(bundle);
   const markdown = await pool(wanted.sources, 6, async (s) => {
     // API 可能回傳 JSON 或純文字，和網頁的讀取方式相同。

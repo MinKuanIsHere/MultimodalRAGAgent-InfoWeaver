@@ -1,5 +1,5 @@
 // 事件 → 畫面需要的狀態。即時、重播和離線 Demo 都使用這裡的純函式。
-import { millis } from './format.js';
+import { millis, sourceIdOf } from './format.js';
 import { englishSummary } from './old-format.js';
 
 const RUN_DEFAULTS = { status: 'running', answer: null, citations: [], usage: null };
@@ -24,8 +24,35 @@ function unseenCitations({ citations, answer }, delivered) {
   return [...new Set([...(Array.isArray(citations) ? citations.map(String) : []), ...written])].filter((id) => !delivered.has(id));
 }
 
+/**
+ * 哪些檔案曾經被 read 列為相關檔案。只說明先後順序：之後開啟這個檔案，不代表是因為它被列出。
+ * 列出以前就開啟過的檔案不算。
+ */
+function createListed() {
+  const opened = new Set();
+  const listed = new Map(); // source id → { step, source }：在第幾步、讀取哪個檔案時列出
+  const target = ({ tool, args, result }) => {
+    const unit = args.unit_id ?? result?.unit_ids[0];
+    return (tool === 'read' || tool === 'view') && typeof unit === 'string' ? sourceIdOf(unit) : null;
+  };
+  return {
+    mark(step) { step.listed = listed.get(target(step)) ?? null; },
+    finish(step, number) {
+      const source = target(step);
+      if (!source) return;
+      opened.add(source);
+      for (const { unit_id: unit } of step.result.related ?? []) {
+        const id = sourceIdOf(unit);
+        if (!opened.has(id) && !listed.has(id)) listed.set(id, { step: number, source });
+      }
+    },
+  };
+}
+
 /** 把 run 的事件整理成步驟、統計與最後答案。 */
 export function runModel(events, base = {}) {
+  const listed = createListed();
+  const numberOf = (step) => steps.filter((s) => s.kind === 'tool').indexOf(step) + 1;
   let run = { ...RUN_DEFAULTS, ...base };
   const steps = [];
   const calls = new Map();
@@ -51,15 +78,18 @@ export function runModel(events, base = {}) {
       const step = { kind: 'tool', key: `t${payload.call_id}`, tool: payload.tool, args: payload.args ?? {}, startedAt: ts, result: null };
       calls.set(payload.call_id, step);
       steps.push(step);
+      listed.mark(step);
     } else if (type === 'tool.returned') {
       let step = calls.get(payload.call_id);
       if (!step) {
         step = { kind: 'tool', key: `t${payload.call_id}`, tool: payload.tool, args: {}, startedAt: ts };
         steps.push(step);
       }
-      step.result = { ...payload, summary: englishSummary(payload.summary), unit_ids: payload.unit_ids ?? [], asset_ids: payload.asset_ids ?? [] };
+      step.result = { ...payload, summary: englishSummary(payload.summary), unit_ids: payload.unit_ids ?? [], asset_ids: payload.asset_ids ?? [], related: Array.isArray(payload.related) ? payload.related : undefined };
+      if (!step.listed) listed.mark(step);
       for (const id of step.result.asset_ids) if (!viewed.includes(id)) viewed.push(id);
       if (!payload.error) {
+        listed.finish(step, numberOf(step));
         if (step.tool === 'read' || step.tool === 'view') step.result.unit_ids.forEach((id) => delivered.add(id));
         if (step.tool === 'submit' && REJECTED.test(step.result.summary)) step.rejected = unseenCitations(step.args, delivered);
       }

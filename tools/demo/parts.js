@@ -1,6 +1,6 @@
 // Demo 換掉或加到平台頁面的部分：上方的標示與重播控制、上傳的進度、問題清單與輸入框，以及最下方的說明。
 import { h, replace } from '../../infoweaver/web/js/dom.js';
-import { bytes, count, duration, millis, when } from '../../infoweaver/web/js/format.js';
+import { AGENTS, bytes, count, duration, lookup, millis, when } from '../../infoweaver/web/js/format.js';
 import { button, chip } from '../../infoweaver/web/js/ui.js';
 import { createUploadList } from '../../infoweaver/web/js/uploads.js';
 import { EARLIER, UPLOAD } from './replay-data.js';
@@ -118,20 +118,61 @@ function recordedOn({ jobs, uploads, runs }) {
   return `These parts were recorded separately: the upload ${uploaded}, and the ${runs.length === 1 ? 'question' : 'questions'} ${range(runs.map(({ run }) => run.started_at))}.`;
 }
 
-/** 頁面最下方：紀錄的來源、授權與限制。 */
+/** 驗收結果怎麼判定。專案審查的題目和評分模型的題目分開說明。 */
+function checkedHow({ checks }) {
+  const all = Object.values(checks ?? {});
+  if (!all.length) return null;
+  const reviewed = all.filter((check) => check.reviewed);
+  const scored = all.length - reviewed.length;
+  const once = reviewed.every(({ total }) => total === 1) ? ', run once each' : '';
+  return ['An acceptance check compares a recorded answer with a reference answer.',
+    reviewed.length > 0 && `For ${count(reviewed.length, 'question')}${once}, the answers were compared during the project review, not scored by a model.`,
+    scored > 0 && `For ${reviewed.length ? 'the other ' : ''}${count(scored, 'question')}, the evaluation model listed in Methods scored the answers.`].filter(Boolean).join(' ');
+}
+
+const one = (items) => [...new Set(items)].join(', ');
+
+/** 回答問題的 agent 與模型，都由紀錄取得。 */
+function answeredBy({ runs }) {
+  const called = (group, purpose) => one(group.flatMap(({ events }) => events.filter((e) => e.type === 'model.called' && e.payload.purpose === purpose).map((e) => e.payload.model)));
+  const agents = [...new Set(runs.map(({ run }) => run.agent))];
+  const outside = agents.some((agent) => agent !== 'builtin');
+  const found = called(runs, 'search');
+  return [
+    ...agents.map((agent) => {
+      const group = runs.filter(({ run }) => run.agent === agent);
+      const answered = agents.length > 1 ?count(group.length, 'question') : group.length > 1 ? `all ${count(group.length, 'question')}` : 'the question';
+      if (agent !== 'builtin') return `${lookup(AGENTS, agent).label} answered ${answered} over MCP, with the same five tools. Its model is not recorded.`;
+      const model = called(group, 'agent');
+      return `The built-in agent answered ${answered}.${model && ` Its model is ${model}.`} It calls the five tools directly.`;
+    }),
+    !outside && 'Codex and Claude Code can connect to the platform over MCP and use the same five tools. They were not used for these recordings.',
+    found && `Searches by meaning used the embedding model ${found}.`,
+  ];
+}
+
+/** 頁面最下方：使用的 agent 與資料、紀錄的來源、授權與限制。 */
 export function about({ bundle, story, meta }) {
   const files = bundle.sources.filter((s) => s.preview).length;
   const list = (items) => h('ul', { class: 'plain-list' }, items.map((item) => h('li', {}, item)));
   return h('section', { class: 'about', 'aria-labelledby': 'about-title' }, h('h2', { class: 'sec gap', id: 'about-title' }, 'About this demo'),
     h('div', { class: 'card' },
+      h('h3', { class: 'sub' }, 'Agent, database and files'),
+      list([
+        ...answeredBy(bundle),
+        'The platform kept the evidence units, the keyword index, the vectors and the links in one SQLite database. This page holds a copy of the records it shows, not the database.',
+        `The library has ${count(bundle.sources.length, 'file')}${story.library ? ` ${story.library}` : ''}.`,
+      ].filter(Boolean)),
       h('h3', { class: 'sub' }, 'What is recorded'),
       list([
         `The library import, the upload of ${count(bundle.uploads.length, 'file')} and ${count(bundle.runs.length, 'question')} are recordings of real runs. Times, model calls, tokens, steps, answers and citations are unchanged.`,
         recordedOn(bundle),
         bundle.older && `${count(bundle.older.runs.length, 'question')} ${bundle.older.runs.length === 1 ? 'was' : 'were'} asked before ${count(bundle.older.sources.length, 'file')} ${bundle.older.sources.length === 1 ? 'was' : 'were'} imported again. Opened from ${bundle.older.runs.length === 1 ? 'that question' : 'those questions'}, ${bundle.older.sources.length === 1 ? 'the file shows' : 'these files show'} the evidence of that time, marked “${EARLIER}”.`,
+        bundle.links.length > 0 && `The ${count(bundle.links.length, 'link')} between files ${bundle.links.length === 1 ? 'was' : 'were'} made after the imports, by fixed rules and without a model. The upload replay does not show this step. A link can point to a coincidence, and a connection can be missing.`,
         'History opens each question with its finished answer. Replay plays it from the start, at the recorded speed unless you choose to speed it up or shorten waits. Every time on screen is the recorded time.',
         'A replay pauses when you leave its page, and keeps its place until you come back.',
         `Steps show what the tools did and returned. ${meta.thinking ? 'The model’s own notes are included and are not checked against the evidence.' : 'The model’s own notes are not included.'}`,
+        checkedHow(bundle),
         'This file makes no network requests. It cannot import files or answer new questions.',
         files > 0 && `${count(files, 'file')} are shown as reduced previews, marked “Preview only in this demo”. All text and evidence units are complete.`,
         `Built ${when(meta.built_at)}.`,

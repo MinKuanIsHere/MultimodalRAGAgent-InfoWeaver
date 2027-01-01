@@ -5,6 +5,7 @@ import logging
 import mimetypes
 import posixpath
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from ..core import Core
@@ -21,8 +22,9 @@ for suffix, kind in {".docx": "wordprocessingml.document", ".xlsx": "spreadsheet
 
 
 class ImportQueue:
-    def __init__(self, core: Core, ingestor: Ingestor):
-        self._core, self._ingestor = core, ingestor
+    def __init__(self, core: Core, ingestor: Ingestor, when_empty: Callable[[], None] = lambda: None):
+        """`when_empty` is called after a job if no other one is waiting."""
+        self._core, self._ingestor, self._when_empty = core, ingestor, when_empty
         self._jobs: asyncio.Queue[str] = asyncio.Queue()
         self._slots = asyncio.Semaphore(core.settings.ingest_concurrency)
 
@@ -63,6 +65,8 @@ class ImportQueue:
             except Exception:
                 log.exception("Job %s stopped", job_id)
                 self._core.store.finish_job(job_id, "failed")
+            if self._jobs.empty():
+                self._when_empty()
 
     async def _import(self, job_id: str, source: Source) -> None:
         store = self._core.store

@@ -64,12 +64,12 @@ async function olderVersions(api, earlier, runs, { sources, units }) {
 
 /**
  * 讀取並檢查要收錄的紀錄。故事設定的 runs 是要收錄的問答，第一個是預先選取的；沒有指定時使用錄製的那一次。
- * results 是評分輸出的內容，可以省略。earlier 是較早的服務，用來讀取 api 沒有的問答。
+ * results 是評分輸出的內容，可以省略；故事設定的 unchecked 是還沒有評分的問答，不顯示驗收結果。earlier 是較早的服務，用來讀取 api 沒有的問答。
  */
 export async function collect(api, { recording, results, story, earlier }) {
-  const [sources, jobList] = await Promise.all([api.get('sources'), api.get('jobs')]);
+  const [sources, jobList, links] = await Promise.all([api.get('sources'), api.get('jobs'), api.get('links')]);
   const runIds = story.runs ?? [recording.run];
-  const checks = results ? acceptance(results, runIds) : null;
+  const checks = results ? acceptance(results, runIds.filter((id) => !story.unchecked?.includes(id))) : null;
   const old = []; // 由較早的服務讀取的問答
   const exported = async (id) => {
     const path = `runs/${encodeURIComponent(id)}/export`;
@@ -86,6 +86,9 @@ export async function collect(api, { recording, results, story, earlier }) {
     pool(sources, READERS, (s) => api.get(`sources/${s.id}/units`)),
   ]);
   const units = lists.flat();
+  const ids = new Set(units.map((u) => u.id));
+  const lost = links.filter((link) => link.ends.some((end) => !ids.has(end.unit_id)));
+  if (lost.length) throw new Error(`${lost.length} 個 link 的依據不在檔案庫內：${lost[0].id}`);
   const older = old.length ? await olderVersions(api, earlier, runIds.filter((id) => old.includes(id)), { sources, units }) : null;
   const unfinished = exports.find(({ run }) => run.status === 'running');
   if (unfinished) throw new Error(`${unfinished.run.id} 還沒有結束`);
@@ -95,7 +98,7 @@ export async function collect(api, { recording, results, story, earlier }) {
     if (!sources.some((s) => s.id === source)) throw new Error(`找不到上傳的檔案：${upload.name}`);
     return { ...upload, source };
   });
-  return { sources, units, exports, jobs, uploads, checks, older };
+  return { sources, units, links, exports, jobs, uploads, checks, older };
 }
 
 /** 哪些檔案完整收錄：上傳的檔案，以及可以直接顯示的小檔案。公開版是全部。 */
@@ -165,10 +168,10 @@ export async function buildDemo({ baseUrl, earlierUrl, story: storyPath, recordi
   const api = createApi(base);
   const skill = buildSkill();
   const found = await collect(api, { recording, results: readResults(results), story, earlier: earlierUrl && createApi(earlierUrl.replace(/\/+$/, '')) });
-  const { sources, units, exports, jobs, uploads, checks, older } = found;
+  const { sources, units, links, exports, jobs, uploads, checks, older } = found;
   if (story.question && story.question !== exports[0].run.question) throw new Error(`故事設定的問題和錄製的問題不同：${exports[0].run.question}`);
   const runs = thinking ? exports : exports.map(({ run, events }) => ({ run, events: withoutThinking(events) }));
-  log(`讀取 ${sources.length} 個檔案、${units.length} 個單元、${runs.length} 個問答`);
+  log(`讀取 ${sources.length} 個檔案、${units.length} 個單元、${links.length} 個 link、${runs.length} 個問答`);
   if (older) log(`${older.runs.length} 個問答在重新匯入以前執行：另外收錄當時的 ${older.sources.length} 個檔案、${older.units.length} 個單元`);
 
   const whole = wholeFiles(sources, uploads, story);
@@ -188,7 +191,7 @@ export async function buildDemo({ baseUrl, earlierUrl, story: storyPath, recordi
   const isPreview = (picture) => PREVIEWS.includes(picture.level);
   const fixed = await embed(at(0).filter((p) => !isPreview(p))); // 不隨預覽縮小的圖片
   const documentAt = (level, pictures) => assemble({
-    sources: marked(sources), units, runs, jobs, uploads, checks, older: older && { ...older, sources: marked(older.sources) },
+    sources: marked(sources), units, links, runs, jobs, uploads, checks, older: older && { ...older, sources: marked(older.sources) },
     assets: pictures.map(({ id, source, width, height }) => ({ id, source_id: source, width, height })),
   }, { story, meta: { built_at: new Date().toISOString(), thinking, preview: PREVIEWS[level] }, skill }, [...base64, ...pictures.map((p) => p.tag)]);
 
@@ -235,7 +238,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const settings = fromEnvironment();
     if (!settings.baseUrl || !settings.recording) throw new Error('請用 BASE_URL 指定執行中的服務，用 RECORDING 指定錄製的結果');
     const { path, bytes, bundle, sharp, whole } = await buildDemo({ ...settings, story: STORY, out: OUT || undefined, log: console.log });
-    console.log(`${path}\n${(bytes / MB).toFixed(2)} MB：${bundle.runs.length} 個問答、${bundle.sources.length} 個檔案（${whole} 個完整）、${bundle.units.length} 個單元、${bundle.assets.length} 個畫面（${sharp} 個被引用或看過）`);
+    console.log(`${path}\n${(bytes / MB).toFixed(2)} MB：${bundle.runs.length} 個問答、${bundle.sources.length} 個檔案（${whole} 個完整）、${bundle.units.length} 個單元、${bundle.links.length} 個 link、${bundle.assets.length} 個畫面（${sharp} 個被引用或看過）`);
   } catch (error) {
     console.error(`無法產生 Demo：${error.message}`);
     process.exitCode = 1;

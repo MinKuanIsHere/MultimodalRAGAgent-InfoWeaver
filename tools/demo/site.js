@@ -6,8 +6,8 @@ import { UPLOAD, createReplayData } from './replay-data.js';
 import { skillPage } from './skill-page.js';
 import { stepTitle } from './step-title.js';
 
-// 每次都從相同的畫面開始，所以不使用上次記住的面板寬度與側欄。
-for (const key of ['infoweaver-panel', 'infoweaver-sidebar']) try { localStorage.removeItem(key); } catch { /* 不允許儲存時沒有內容 */ }
+// 每次都從展開的側欄開始。面板的寬度和平台一樣，會記住使用者的選擇。
+try { localStorage.removeItem('infoweaver-sidebar'); } catch { /* 不允許儲存時沒有內容 */ }
 if (location.hash) history.replaceState(null, '', location.pathname);
 
 const load = (id) => JSON.parse(document.getElementById(id).textContent);

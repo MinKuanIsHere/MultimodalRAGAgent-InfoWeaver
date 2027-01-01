@@ -1,4 +1,4 @@
-.PHONY: up down restart health logs test seed verify-skill verify-skill-agent
+.PHONY: up down restart health logs links test seed verify-skill verify-skill-agent
 
 PORT ?= 8080
 DATA_DIR ?= $(HOME)/.local/share/infoweaver-demo/data
@@ -39,6 +39,10 @@ health:
 
 logs:
 	$(COMPOSE) logs -f --tail 100
+
+# Links the files of the running service again. Imports do this by themselves.
+links:
+	$(COMPOSE) exec -T app python -m infoweaver.offline.links
 
 test:
 	$(COMPOSE) build -q

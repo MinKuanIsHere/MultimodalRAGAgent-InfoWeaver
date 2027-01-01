@@ -2,6 +2,7 @@
 import { NAME } from './config.js';
 import { h, replace } from './dom.js';
 import { AGENTS, count, elapsed, lookup, secondsSince } from './format.js';
+import { createLinks, sourceHash } from './links.js';
 import { askPage, createComposer } from './pages/ask.js';
 import { methodsPage } from './pages/methods.js';
 import { overviewPage } from './pages/overview.js';
@@ -63,10 +64,14 @@ export function startApp(root, data, { pages: extraPages = {}, sidebar: sidebarO
   const content = h('div', { class: 'content' }, connection, main, dock);
   // 面板蓋住內容時，固定列仍然看得到，也可以操作。
   if (banner) new ResizeObserver(() => root.style.setProperty('--banner', `${banner.offsetHeight}px`)).observe(banner);
-  const panel = createPanel(data, {
+  const links = createLinks(data, updates);
+  const panel = createPanel(data, links, {
     background: () => [sidebar.node, content],
-    // 檔案的網址代表面板是開啟的，關閉後要回到清單的網址。
-    onClose: () => { if (parseHash().name === 'sources' && parseHash().id) navigate('#/sources'); },
+    // 檔案的網址代表面板是開啟的，關閉後要回到清單或關聯圖的網址。
+    onClose: () => { if (parseHash().name === 'sources' && parseHash().id) navigate(sourceHash(null, { view: parseHash().query.get('view') })); },
+    onMove: ({ sourceId, unitId, tab }) => {
+      if (parseHash().name === 'sources') navigate(sourceHash(sourceId, { unit: unitId, tab, view: parseHash().query.get('view') }));
+    },
   });
   const news = h('p', { class: 'sr-only news', 'aria-live': 'polite' });
 
@@ -91,9 +96,9 @@ export function startApp(root, data, { pages: extraPages = {}, sidebar: sidebarO
 
   /** Sources 的檔案顯示在面板內，不需要重建清單。 */
   function showSource(id, query) {
-    if (id) panel.open(id, query.get('unit'));
+    if (id) panel.open(id, query.get('unit') ?? undefined, { tab: query.get('tab') === 'links' ? 'links' : undefined });
     else panel.close();
-    shown.select(id);
+    shown.select(id, query.get('view'));
   }
 
   /** keepFocus：內容重新顯示，但使用者仍在操作內容以外的按鈕。 */
@@ -118,7 +123,7 @@ export function startApp(root, data, { pages: extraPages = {}, sidebar: sidebarO
     replace(dock);
     main.scrollTop = 0;
     const select = pages[name].render({
-      main: view, scroller: main, dock, composer, data, updates, uploads, panel, id, query, navigate, parts,
+      main: view, scroller: main, dock, composer, data, updates, uploads, links, panel, id, query, navigate, parts,
       track: (stop) => { if (cleanups === mine) mine.push(stop); else stop(); },
     });
     shown = { name, select };

@@ -10,7 +10,7 @@
   "tools": {
     "start": "Opens a run for one question and returns its limits.",
     "search": "Finds evidence units that may be related and returns short excerpts.",
-    "read": "Returns the full text of a unit and the units around it.",
+    "read": "Returns the full text of a unit and the units around it, and lists the files linked to this one.",
     "view": "Returns the page, picture or video frame itself, or one region of it.",
     "submit": "Hands in the answer. Citations that were not read or viewed in this run are rejected."
   },
@@ -29,8 +29,8 @@
       "readme": "Claude Code",
       "name": "Claude Code",
       "commands": ["Install the skill", "Connect, for the current project only", "Check the connection: Connected", "Remove both"],
-      "row": ["MCP commands tested, loading the skill not yet", "Not yet. The commands for `AGENT=claude` follow the official documentation and have never been run"],
-      "status": [["orange", "MCP commands tested, skill loading not tested"], ["gray", "Answering not tested yet"]],
+      "row": ["Tested", "Tested"],
+      "status": [["green", "Setup tested"], ["green", "Answering tested"]],
       "note": "Type / in Claude Code. The skill is loaded if infoweaver is in the list. Its runs appear in InfoWeaver as “Other agent”.",
       "quotes": ["`other`"]
     },
@@ -38,9 +38,9 @@
       "readme": "Hermes CLI",
       "name": "Hermes CLI",
       "commands": ["Install the skill", "Trust this project. This changes ~/.hermes", "Connect. This changes ~/.hermes", "Check both", "Disconnect and stop trusting the project", "Remove the skill"],
-      "row": ["Not yet. The commands come from the official documentation", "Not yet, and there is no automatic check, because it would have to change `~/.hermes`"],
-      "status": [["gray", "Setup not tested, commands from the official documentation"], ["gray", "Answering not tested yet"]],
-      "note": "The project must be a git repository, and you must trust it before its skills load. Hermes may pass pictures to the model as file paths only, so the model may not see them.",
+      "row": ["Works only with the skill loaded in advance and deferred tool loading turned off", "Not supported. With `gemma-4-26B` it completed the steps, but the answers were not reliable"],
+      "status": [["orange", "Setup works only with changed settings"], ["red", "Not supported: answers were not reliable"]],
+      "note": "These commands are for trying it. Load the skill before you ask, and turn off the setting that loads tools only when they are needed. The project must be a git repository, and you must trust it before its skills load. Hermes may pass pictures to the model as file paths only, so the model may not see them.",
       "quotes": ["must be a git repository", "as file paths only"]
     }
   ]

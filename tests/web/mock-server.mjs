@@ -40,6 +40,7 @@ function poisonEvent(event) {
   for (const key of ['question', 'answer', 'summary', 'detail', 'path', 'error', 'model', 'thinking']) {
     if (payload[key]) payload[key] = poison(payload[key]);
   }
+  for (const item of payload.related ?? []) Object.assign(item, { path: poison(item.path), reason: poison(item.reason) });
   if (payload.args) for (const key of Object.keys(payload.args)) payload.args[key] = poison(payload.args[key]);
   return { ...event, payload };
 }
@@ -47,10 +48,10 @@ function poisonEvent(event) {
 /**
  * speed 是事件播放倍數。hostile 會在自由文字加入 HTML，empty 則沒有任何資料。
  * features 覆寫 /api/health 的功能；關閉的功能回傳 501。
- * long 增加一個有上千個單元的檔案。oldService 是還沒有 source.import 欄位的服務。history 是 false 時沒有先前的問答。回傳的 control 可模擬 API 錯誤與 SSE 中斷。
+ * long 增加一個有上千個單元的檔案。oldService 是還沒有 source.import 欄位、也沒有 link 的服務。features.links 是 false 時 link 關閉。history 是 false 時沒有先前的問答。回傳的 control 可模擬 API 錯誤與 SSE 中斷。
  */
 export async function startMock({ port = 0, speed = 1, hostile = false, empty = false, long = false, oldService = false, history = true, features = {} } = {}) {
-  const available = { models: true, offline: true, online: true, upload: { max_bytes: 1024 * 1024, suffixes: ['.pdf', '.png', '.md', '.txt'] }, ...features };
+  const available = { models: true, offline: true, online: true, links: true, upload: { max_bytes: 1024 * 1024, suffixes: ['.pdf', '.png', '.md', '.txt'] }, ...features };
   const files = buildFixture();
   const sources = empty ? [] : structuredClone(content.sources);
   const units = empty ? [] : structuredClone(content.units);
@@ -67,7 +68,15 @@ export async function startMock({ port = 0, speed = 1, hostile = false, empty = 
     s.units = units.filter((u) => u.source_id === s.id).length;
     if (!oldService) s.import = structuredClone(content.imports[s.id] ?? null);
   }
-  if (hostile) poisonFixture(sources, units);
+  const links = empty || !available.links ? [] : structuredClone(content.links);
+  if (oldService) delete available.links;
+  if (hostile) {
+    poisonFixture(sources, units);
+    for (const link of links) {
+      link.reason = poison(link.reason);
+      for (const end of link.ends) end.evidence = poison(end.evidence);
+    }
+  }
 
   const runs = new Map();
   const jobs = new Map();
@@ -79,7 +88,7 @@ export async function startMock({ port = 0, speed = 1, hostile = false, empty = 
   const scripts = new Map(); // job id → 可以重新執行的事件
   let current = null;
   let importing = false;
-  const control = { speed, failSources: false, failLists: false, refuseStreams: false, holdJobs: false, pauseAfter: 0, uploads: [], dropUpload: null };
+  const control = { speed, holdLinks: false, linksError: null, failLinks: false, failSources: false, failLists: false, refuseStreams: false, holdJobs: false, pauseAfter: 0, uploads: [], dropUpload: null };
   let counter = 0;
 
   function record(stream, event, ts) {
@@ -143,8 +152,16 @@ export async function startMock({ port = 0, speed = 1, hostile = false, empty = 
     current = { id, stopped: false };
     playLive(`job:${id}`, script, () => {
       importing = false;
+      if (!queue.length && available.links && !control.holdLinks) timers.add(setTimeout(() => finishLinks(id), 300 / control.speed));
       startNextJob();
     }, current);
+  }
+
+  /** 和正式服務一樣，等待的匯入全部結束後才建立 link，記錄在最後一個匯入。linksError 是失敗的原因。 */
+  function finishLinks(id) {
+    if (importing) return;
+    const error = control.linksError;
+    record(`job:${id}`, { type: 'links.finished', payload: { files: error ? 0 : sources.filter((s) => s.units).length, links: error ? 0 : links.length, ms: 120, error } }, Date.now());
   }
 
   /** 和正式服務重新啟動時一樣：沒有完成的檔案與匯入都記成失敗。回傳被中斷的 job id。 */
@@ -160,6 +177,7 @@ export async function startMock({ port = 0, speed = 1, hostile = false, empty = 
       record(`job:${id}`, { type: 'source.finished', payload: { source_id: sourceId, status: 'failed', units: 0, assets: 0, error } }, Date.now());
     }
     record(`job:${id}`, { type: 'job.finished', payload: { ...jobs.get(id), status: 'failed' } }, Date.now());
+    if (available.links && !control.holdLinks) timers.add(setTimeout(() => finishLinks(id), 300 / control.speed)); // 重新啟動後補做
     return id;
   }
 
@@ -229,6 +247,7 @@ export async function startMock({ port = 0, speed = 1, hostile = false, empty = 
       sources: sources.map((s) => ({ ...s, raw_url: dataUrl(s.media_type, join(files, 'raw', s.id)) })),
       units,
       assets: assets.map(withData),
+      links,
       runs: [...runs.keys()].map((id) => ({ run: runs.get(id), events: eventsOf(`run:${id}`) })),
     };
   }
@@ -403,6 +422,11 @@ export async function startMock({ port = 0, speed = 1, hostile = false, empty = 
       if (!runs.has(id)) return missing(res);
       return json(res, 200, action === 'export' ? exportRun(id) : runs.get(id));
     }
+    if (kind === 'links' || action === 'links') {
+      if (oldService) return missing(res);
+      if (control.failLinks) return json(res, 503, { detail: 'The links cannot be read.' });
+      return json(res, 200, links.filter(({ ends }) => !id || ends.some((end) => end.source_id === id)));
+    }
     if (kind === 'sources') {
       if (control.failSources) return json(res, 500, { detail: 'The database cannot be read.' });
       if (!id) return json(res, 200, sources);
@@ -466,12 +490,15 @@ export async function startMock({ port = 0, speed = 1, hostile = false, empty = 
       startNextJob();
     },
     interruptJob,
+    /** control.holdLinks 讓 link 停在建立中；這裡讓它完成。id 是最後一個匯入。 */
+    finishLinks,
     /** 重新執行同一個匯入，事件接在原本的 stream 後面。 */
     rerunJob(id) {
       queue.push({ id, script: scripts.get(id) });
       startNextJob();
     },
     job: (id) => jobs.get(id),
+    lastJob: () => [...jobs.keys()].at(-1),
     /** 目前連線中的 stream。 */
     openStreams: () => [...clients].map((client) => client.stream),
     dropStreams() { for (const client of clients) client.res.destroy(); },

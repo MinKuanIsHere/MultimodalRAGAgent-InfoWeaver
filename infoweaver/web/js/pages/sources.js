@@ -2,6 +2,8 @@
 import { h, patch, replace } from '../dom.js';
 import { createFilesTable } from '../files-table.js';
 import { count, duration, fileName, number, when } from '../format.js';
+import { createLibraryLinks, linkStatus } from '../library-links.js';
+import { sourceHash } from '../links.js';
 import { importMetrics, metric, stageList } from '../metrics.js';
 import { jobActive, jobModel, jobResult } from '../timeline.js';
 import { button, chip, liveSection, notice, pageHead, sourceChip } from '../ui.js';
@@ -73,9 +75,17 @@ function pathImport(data, { onStarted }) {
   return node;
 }
 
-/** 回傳 select(id)：標示目前在面板開啟的檔案。parts.importArea({ track }) 換掉上傳與匯入的區域。 */
-export function sourcesPage({ main, data, updates, uploads, track, parts }) {
+/**
+ * 回傳 select(id, view)：標示目前在面板開啟的檔案；view 是 links 時顯示關聯圖，否則顯示檔案清單。
+ * parts.importArea({ track }) 換掉上傳與匯入的區域。
+ */
+export function sourcesPage({ main, data, updates, uploads, links, navigate, track, parts }) {
   const panel = h('div', { class: 'job-slot' });
+  const linkState = h('div', { class: 'link-slot', role: 'status' });
+  const library = createLibraryLinks(links);
+  const views = [['files', 'Files'], ['links', 'Links']].map(([id, label]) => h('button', {
+    type: 'button', dataset: { show: id }, onclick: () => navigate(sourceHash(selected, { view: id === 'links' ? 'links' : undefined, tab: id === 'links' && selected ? 'links' : undefined })),
+  }, label));
   const table = h('div');
   const files = createFilesTable(data);
   let selected = null;
@@ -86,6 +96,7 @@ export function sourcesPage({ main, data, updates, uploads, track, parts }) {
 
   /** 清單每幾秒才更新一次，所以進行中的檔案以匯入的事件為準。 */
   function showFiles({ sources }) {
+    library.update(sources);
     const live = new Map((followed?.files ?? []).map((file) => [file.source_id, file]));
     files.update(sources.map((s) => (live.has(s.id) ? { ...s, status: live.get(s.id).status, error: live.get(s.id).error } : s)));
   }
@@ -151,12 +162,24 @@ export function sourcesPage({ main, data, updates, uploads, track, parts }) {
       uploadArea(data, uploads, { track }),
       pathImport(data, { onStarted: (job) => { follow({ status: 'queued', ...job }); updates.poll(); } }),
     ],
-    panel, h('h2', { class: 'sec gap' }, 'All files'), table));
+    linkState, panel,
+    h('div', { class: 'sources-head' }, h('h2', { class: 'sec' }, 'All files'), h('div', { class: 'segmented', role: 'group', 'aria-label': 'View of all files' }, views)),
+    table, library.node));
+  const showLinkState = (state) => { linkState.replaceChildren(...[linkStatus(state)].filter(Boolean)); };
+  track(links.watch(showLinkState));
+  track(library.stop);
+  track(links.follow());
+  showLinkState(links.state);
   liveSection(table, { updates, track }, (state) => { showFiles(state); return files.node; }, { update: showFiles });
   track(updates.watch({ onChange: choose }));
   updates.load().then(choose).catch(() => {}); // 檔案清單會顯示連線錯誤
 
-  return (id) => {
+  return (id, view) => {
+    const asLinks = view === 'links';
+    table.hidden = asLinks;
+    library.node.hidden = !asLinks;
+    for (const control of views) control.setAttribute('aria-pressed', String((control.dataset.show === 'links') === asLinks));
+    library.select(id);
     if (id === selected) return;
     selected = id;
     files.select(id);

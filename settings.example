@@ -56,3 +56,10 @@ MAX_TOOL_CALLS=30
 
 # Largest file that can be uploaded, in MB.
 MAX_UPLOAD_MB=300
+
+
+# --- Links between files: optional ---
+
+# on or off. After an import, files that belong together are linked, without calling
+# a model, and agents see the related files of the one they read.
+LINKS=on

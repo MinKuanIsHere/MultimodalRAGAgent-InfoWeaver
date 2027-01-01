@@ -170,6 +170,23 @@ export const units = [
   ]),
 ];
 
+/** 檔案之間的 link，最強的在前。src6clips 沒有 link；same_day 預設隱藏。 */
+const link = (id, type, strength, reason, [from, fromEvidence], [to, toEvidence], directed = false) => ({
+  id, type, directed, strength, reason,
+  ends: [[from, fromEvidence], [to, toEvidence]].map(([unit_id, evidence]) => ({ source_id: unit_id.split('-')[0], unit_id, evidence })),
+});
+export const links = [
+  link('link1', 'mentions', 1, 'handover.md contains the title of greenhouse-guide.pdf: “手冊”.', ['src4notes-1', '已依手冊處理'], ['src1guide-1', '這份手冊說明霧嶺溫室每天的巡檢方式'], true),
+  link('link2', 'same_view', 0.92, '40 details lie in the same arrangement in both pictures.', ['src2panel-1', 'the picture'], ['src3round-2', 'the frame at 0:06']),
+  link('link3', 'same_name', 0.6, 'Both files name 控制面板. 2 files of the library do.', ['src1guide-2', '查看控制面板的溫度與濕度'], ['src2panel-1', '控制面板 A 的照片']),
+  link('link4', 'same_day', 0.5, 'Both files carry the date 2026-01-03. 2 files of the library do.', ['src4notes-1', '07:04 控制面板 A'], ['src5scans-1', '通風窗二號馬達已上油']),
+];
+/** read 列出的相關檔案，和 links 相同，從 src1guide 看過去。 */
+const RELATED = [
+  { path: 'notes/handover.md', unit_id: 'src4notes-1', type: 'mentions', direction: 'from_related', reason: links[0].reason },
+  { path: 'photos/control-panel.png', unit_id: 'src2panel-1', type: 'same_name', direction: null, reason: links[2].reason },
+];
+
 /** 上千個單元的檔案，用來確認長清單。 */
 export const longFile = {
   source: source('src7long', 'notes/sensor-log.txt', 'text/plain', 'indexed', { parser: 'plain-text' }),
@@ -250,7 +267,8 @@ const OLD_SUMMARIES = [
   [/^Up to (\d+) calls$/, '最多查詢 $1 次'], [/^Found (\d+) units?/, '找到 $1 個單元'], [/^Rejected (\d+) citations?$/, '退回 $1 個引用'],
   [/^Accepted (\d+) citations?$/, '接受 $1 個引用'],
 ];
-const recordedBefore = (script) => (run) => script(run).map((event) => {
+const recordedBefore = (script) => (run) => script(run).map(({ payload: { related, ...payload }, ...rest }) => { // 當時還沒有 related
+  const event = { ...rest, payload };
   const summary = event.payload.summary && OLD_SUMMARIES.reduce((text, [pattern, old]) => text.replace(pattern, old), event.payload.summary);
   return summary ? { ...event, payload: { ...event.payload, summary } } : event;
 });
@@ -283,7 +301,7 @@ export function answeredScript(run) {
   return withThinking(run, [
     ...opening(run),
     ...call('c1', 'search', { query: '溫室 溫度 上限', limit: 8 }, { ms: 320, summary: 'Found 4 units', unit_ids: ['src1guide-3', 'src1guide-4', 'src2panel-1', 'src4notes-1'] }),
-    ...call('c2', 'read', { unit_id: 'src1guide-3', before: 0, after: 0 }, { ms: 90, summary: 'greenhouse-guide.pdf, page 3, 環境範圍', unit_ids: ['src1guide-3'] }),
+    ...call('c2', 'read', { unit_id: 'src1guide-3', before: 0, after: 0 }, { ms: 90, summary: 'greenhouse-guide.pdf, page 3, 環境範圍', unit_ids: ['src1guide-3'], related: RELATED }),
     ...call('c3', 'view', { unit_id: 'src2panel-2', region: [100, 250, 320, 330] }, { ms: 420, summary: 'control-panel.png · 1280×800 · region 100, 250, 320, 330', unit_ids: ['src2panel-1', 'src2panel-2'], asset_ids: ['src2panelimg'] }),
     ...call('c4', 'search', { query: '開啟 通風窗', limit: 8, kinds: ['frame', 'transcript'] }, { ms: 280, summary: 'Found 2 units (keywords only)', unit_ids: ['src3round-3', 'src3round-4'] }),
     ...call('c5', 'submit', { answer, citations, status: 'answered' }, { ms: 40, summary: 'Rejected 1 citation' }),

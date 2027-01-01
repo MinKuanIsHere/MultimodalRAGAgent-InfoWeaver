@@ -19,8 +19,8 @@ from ..core.llm import ModelError
 from ..core.models import Asset, Locator, Model, Unit
 from ..core.paths import inside
 from . import pictures, ranking
-from .interface import (ReadArgs, ReadResult, RejectedCitation, SearchArgs, SearchHit, SearchResult, StartArgs,
-                        StartResult, SubmitArgs, SubmitResult, ToolError, ViewArgs, ViewResult)
+from .interface import (ReadArgs, ReadResult, RejectedCitation, RelatedFile, SearchArgs, SearchHit, SearchResult,
+                        StartArgs, StartResult, SubmitArgs, SubmitResult, ToolError, ViewArgs, ViewResult)
 
 COUNTED = ("search", "read", "view")
 MAX_SUBMITS = 5
@@ -43,6 +43,10 @@ DESCRIPTIONS = {
               "must have been returned by read or view in this run. If any is rejected, the reasons are listed: "
               "correct them and submit again.",
 }
+# Added to the description of `read` when files are linked.
+RELATED = (" `related` lists other files that are tied to this one, for example because both hold the same recording or "
+           "one names the other, with the reason. Use it when the question may need more than one file. The related files "
+           "have not been delivered: read or view the `unit_id` given there before you cite it.")
 
 
 @dataclass
@@ -52,6 +56,7 @@ class Done:
     summary: str
     unit_ids: list[str] = field(default_factory=list)
     asset_ids: list[str] = field(default_factory=list)
+    related: list[RelatedFile] = field(default_factory=list)  # Recorded as shown, because links change later.
     close: tuple | None = None  # Arguments of `finish_run`, when this call ends the run.
 
 
@@ -59,6 +64,7 @@ class Tools:
     def __init__(self, core: Core):
         self._core, self._store = core, core.store
         self.limits = {"tool_calls": core.settings.max_tool_calls, "submits": MAX_SUBMITS}
+        self.descriptions = DESCRIPTIONS | ({"read": DESCRIPTIONS["read"] + RELATED} if core.settings.links else {})
 
     # --- calling
 
@@ -102,10 +108,11 @@ class Tools:
             used = self._used(run_id)
             self._core.events.emit(stream, "tool.called", {"call_id": call_id, "tool": tool, "args": shown})
 
-        def returned(summary: str, unit_ids=(), asset_ids=(), error: str | None = None) -> None:
+        def returned(summary: str, unit_ids=(), asset_ids=(), error: str | None = None, related=()) -> None:
             self._core.events.emit(stream, "tool.returned", {
                 "call_id": call_id, "tool": tool, "ms": round((time.monotonic() - started) * 1000),
-                "summary": summary, "unit_ids": list(unit_ids), "asset_ids": list(asset_ids), "error": error})
+                "summary": summary, "unit_ids": list(unit_ids), "asset_ids": list(asset_ids), "error": error,
+                **({"related": [item.model_dump() for item in related]} if related else {})})
 
         try:
             self._check(tool, run_id, used)
@@ -116,7 +123,7 @@ class Tools:
                 if notice and done.close is None:
                     done.result = done.result.model_copy(
                         update={"notice": " ".join(filter(None, (done.result.notice, notice)))})
-                returned(done.summary, done.unit_ids, done.asset_ids)
+                returned(done.summary, done.unit_ids, done.asset_ids, related=done.related)
                 if done.close:
                     self._store.finish_run(run_id, *done.close)
                 elif tool == "submit":
@@ -257,9 +264,22 @@ class Tools:
                    if left_out else None)
             summary = self._place(target) + (f" · {_count(len(units), 'unit')}" if len(units) > 1 else "") + (
                 " · truncated" if left_out else "")
-            return Done(ReadResult(units=units, truncated=bool(left_out), how_to_continue=how), summary,
-                        [unit.id for unit in units])
+            related = self._related(target.source_id) if self._core.settings.links else []
+            return Done(ReadResult(units=units, truncated=bool(left_out), how_to_continue=how, related=related), summary,
+                        [unit.id for unit in units], related=related)
         return await self._run("read", args, work)
+
+    def _related(self, source_id: str) -> list[RelatedFile]:
+        """The files linked to this one, strongest first."""
+        found = []
+        for link in self._store.links(source_id):
+            side = [end.source_id for end in link.ends].index(source_id)
+            other = link.ends[1 - side]
+            direction = ("to_related", "from_related")[side] if link.directed else None
+            found.append((-link.strength, link.type, other.source_id, RelatedFile(
+                path=self._path(other.source_id), unit_id=other.unit_id, type=link.type, direction=direction,
+                reason=link.reason)))
+        return [item for *_, item in sorted(found, key=lambda item: item[:3])]
 
     async def view(self, args: ViewArgs) -> ViewResult:
         async def work() -> Done:

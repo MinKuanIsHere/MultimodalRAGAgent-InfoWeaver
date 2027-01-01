@@ -4,7 +4,7 @@ from mcp.types import (CallToolRequestParams, CallToolResult, ImageContent, List
 
 from .guide import GUIDE
 from .interface import ToolError, ViewResult
-from .tools import ARGS, DESCRIPTIONS, Tools
+from .tools import ARGS, Tools
 
 START_FIRST = "\n\nCall start once per question. Pass the run_id it returns to every other tool."
 
@@ -12,7 +12,7 @@ START_FIRST = "\n\nCall start once per question. Pass the run_id it returns to e
 def create_server(tools: Tools) -> Server:
     async def list_tools(ctx, params) -> ListToolsResult:
         return ListToolsResult(tools=[
-            Tool(name=name, description=DESCRIPTIONS[name], input_schema=args.model_json_schema())
+            Tool(name=name, description=tools.descriptions[name], input_schema=args.model_json_schema())
             for name, args in ARGS.items()])
 
     async def call_tool(ctx, params: CallToolRequestParams) -> CallToolResult:

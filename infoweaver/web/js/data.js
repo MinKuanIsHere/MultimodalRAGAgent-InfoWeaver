@@ -5,7 +5,7 @@ import { jobActive, jobResult, replayDelay } from './timeline.js';
 
 const EVENT_TYPES = [
   'job.started', 'job.finished', 'source.started', 'source.stage', 'source.finished',
-  'run.started', 'run.finished', 'tool.called', 'tool.returned', 'model.called',
+  'run.started', 'run.finished', 'tool.called', 'tool.returned', 'model.called', 'links.finished',
 ];
 const SETTLE = 300; // job.finished 之後多久沒有新事件，才確認匯入是否真的結束
 const CHECKS = 5;
@@ -90,11 +90,13 @@ export function createLiveData({ base = '/api', fetch = globalThis.fetch.bind(gl
   /**
    * onStatus 收到 'closed' 才代表真的結束。run.finished 是最後一個事件；匯入可能中斷後又重新執行，
    * 同一個 stream 會有多個 job.finished，所以要和匯入目前的狀態比對。
+   * keep：匯入結束後仍然接收，因為 link 在匯入之後才建立。由呼叫的人停止。
    */
-  function subscribe(stream, { onEvent, onStatus }) {
+  function subscribe(stream, { onEvent, onStatus, keep = false }) {
     let connection;
     let retry;
     let settling;
+    let finished = null; // 最近一次 job.finished 的內容；重新執行時清除
     let closed = false;
     let lastSeq = 0;
     let attempt = 0;
@@ -130,8 +132,10 @@ export function createLiveData({ base = '/api', fetch = globalThis.fetch.bind(gl
       if (event.type === 'source.finished') forget(event.payload.source_id);
       clearTimeout(settling);
       onEvent(event);
+      if (event.type === 'job.finished') finished = event.payload;
+      else if (event.type === 'job.started') finished = null;
       if (event.type === 'run.finished') end();
-      else if (event.type === 'job.finished') confirm(event.payload);
+      else if (finished && !keep) confirm(finished); // 之後的事件（例如 links.finished）取消了上一次確認，要重新開始
     };
     const open = () => {
       connection = new EventSource(`${base}/events?stream=${encodeURIComponent(stream)}`);
@@ -164,8 +168,11 @@ export function createLiveData({ base = '/api', fetch = globalThis.fetch.bind(gl
     interactive: true,
     /** 是否可以開啟這個證據單元；內嵌資料可能只收錄一部分。 */
     hasUnit: () => true,
-    /** 後端可用的功能：offline（匯入）、online（問答）、models（已設定模型服務的網址）、upload（上傳的限制，不能上傳時是 null）。 */
+    /** 後端可用的功能：offline（匯入）、online（問答）、models（已設定模型服務的網址）、upload（上傳的限制，不能上傳時是 null）、links（檔案之間的 link）。 */
     getFeatures: () => get('health'),
+    /** 整個檔案庫的 link，以及一個檔案的 link。最強的在前。 */
+    listLinks: async () => listOf(await get('links'), 'links'),
+    listSourceLinks: async (id) => listOf(await get('sources', id, 'links'), 'links'),
     listSources: async () => listOf(await get('sources'), 'sources'),
     getSource: async (id) => { const body = await get('sources', id); return body.source ?? body; },
     listUnits,
@@ -206,7 +213,7 @@ const MEDIA_DATA = /^data:(image|video|audio|text|message|application)\/[\w.+-]+
 const safeData = (url) => (typeof url === 'string' && MEDIA_DATA.test(url) ? url : null);
 
 /**
- * bundle：{ sources, units, assets, runs: [{ run, events }], jobs: [{ job, events }] }，也接受單一 run 的 export（{ run, events, ... }）。
+ * bundle：{ sources, units, assets, links, runs: [{ run, events }], jobs: [{ job, events }] }，也接受單一 run 的 export（{ run, events, ... }）。
  * assets 可加 data_url，sources 可加 raw_url，都必須是 base64 data URL。
  * read(kind, id)：由別處取得 data URL，kind 是 'asset' 或 'raw'；內容很多時不必全部放在 bundle。
  */
@@ -232,6 +239,9 @@ export function createEmbeddedData(bundle, { read } = {}) {
     mode: 'embedded',
     interactive: false,
     hasUnit: (id) => included.has(id),
+    getFeatures: async () => ({ links: Array.isArray(bundle.links) }),
+    listLinks: async () => bundle.links ?? [],
+    listSourceLinks: async (id) => (bundle.links ?? []).filter(({ ends }) => ends.some((end) => end.source_id === id)),
     listSources: async () => [...sources.values()],
     getSource: async (id) => find(sources, id),
     listUnits,

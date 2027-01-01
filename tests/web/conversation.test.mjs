@@ -1,7 +1,7 @@
 // 以真實瀏覽器操作 mock server：提問、步驟、答案、重播與內嵌資料。
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { ask, isFocused, scenario, videoAt } from './scenario.mjs';
+import { ask, isFocused, preferNarrow, scenario, videoAt } from './scenario.mjs';
 
 describe('問答', { concurrency: 4 }, () => {
   test('即時問答：步驟、看過的畫面、被退回的引用與答案', () => scenario({}, async ({ page, go, mock }) => {
@@ -41,6 +41,7 @@ describe('問答', { concurrency: 4 }, () => {
   }));
 
   test('從引用與步驟開啟面板，看到 PDF 頁、圖片區域與影片時間點', () => scenario({}, async ({ page, go }) => {
+    await preferNarrow(page);
     await go('runs/runcodex1');
     const panel = page.locator('.panel.on');
     const cites = page.locator('.answer .cite');
@@ -66,7 +67,7 @@ describe('問答', { concurrency: 4 }, () => {
     assert.equal(await videoAt(page), 12);
     const evidence = page.locator('.step.tool-read .evidence').first();
     await evidence.click();
-    await panel.getByText('greenhouse-guide.pdf').waitFor();
+    await panel.locator('h2').getByText('greenhouse-guide.pdf').waitFor();
     await page.getByRole('button', { name: 'Close source' }).click();
     assert.equal(await isFocused(evidence), true);
   }));
