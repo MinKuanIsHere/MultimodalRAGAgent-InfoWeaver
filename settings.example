@@ -1,0 +1,58 @@
+# Settings for InfoWeaver. All values here are examples.
+#
+# Copy this file to a place outside the repository and fill in your own values.
+# `make` reads ~/.config/infoweaver-demo/.env, or the file named by ENV_FILE:
+#   make up ENV_FILE=/path/to/your/settings
+#
+# Without this file the service still starts. You can browse, and search by
+# keywords, but not import files or ask the built-in agent.
+
+
+# --- Model service: any OpenAI-compatible API ---
+
+# Required for models. The address up to and including the version, without
+# /chat/completions. InfoWeaver runs in a container, where localhost is the
+# container itself. For a model service on your own computer, use
+# http://host.docker.internal:<port>/v1 and let that service accept connections
+# from containers: one that listens only on 127.0.0.1 may not be reachable.
+LLM_BASE_URL=https://api.example.com/v1
+
+# Leave it empty if your service needs no key. Then no Authorization header is sent.
+LLM_API_KEY=replace-with-your-own-key
+
+# Optional. Seconds to wait for one reply. Raise it for a slow local model.
+MODEL_TIMEOUT=180
+
+
+# --- Models: names as your service knows them ---
+# All four use the same address and key. Each default is used when the value is empty.
+
+# Answers questions in the built-in agent.
+# API: /chat/completions with tool calling and image input.
+AGENT_MODEL=Kimi-K3
+
+# Reads pages, pictures and video frames during import.
+# API: /chat/completions with image input and JSON schema output
+# (response_format: json_schema).
+VISION_MODEL=gemma-4-26B-A4B-it
+
+# Turns text into vectors, for search by meaning.
+# API: /embeddings. Vectors of different models cannot be compared, so use one
+# model for the whole library. To change it, start with a new STATE_DIR.
+EMBED_MODEL=bge-m3
+
+# Turns speech in audio and video into text with times.
+# API: /audio/transcriptions with response_format verbose_json.
+ASR_MODEL=Whisper-Large-V3-Turbo
+
+
+# --- Limits: optional, shown with their defaults ---
+
+# Files imported at the same time.
+INGEST_CONCURRENCY=2
+
+# Search, read and view calls that one question may use.
+MAX_TOOL_CALLS=30
+
+# Largest file that can be uploaded, in MB.
+MAX_UPLOAD_MB=300

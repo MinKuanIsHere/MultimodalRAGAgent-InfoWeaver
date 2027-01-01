@@ -1,0 +1,19 @@
+{
+  "name": "tillowen-examples",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "verify": "node verify.mjs",
+    "previews": "node previews.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/fraunces": "6.0.3",
+    "@fontsource-variable/inter": "6.0.2",
+    "@fontsource-variable/outfit": "6.0.1",
+    "docx": "9.24.0",
+    "docx-preview": "0.4.1",
+    "playwright-core": "1.66.1"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "public": true,
+  "label": "Fictional sample data",
+  "description": "An offline replay of a multimodal RAG agent. Watch it turn a PDF, a film, email, audio and more into evidence, then answer questions with sources you can open. All sample data is fictional.",
+  "repo": "https://github.com/MinKuanIsHere/MultimodalRAGAgent-InfoWeaver",
+  "question": "Look at the finished end card of the Warm Walks ad, the still picture from about second 9 to the end. Does the logo there have the clearspace that the brand manual requires?",
+  "runs": [
+    "83f812444bad",
+    "9f279fbdabb0",
+    "8b6da0461a80",
+    "e8214de10649"
+  ],
+  "credits": [
+    "The brand Tillowen, its product, campaign, people and places are made up. The files were made for this project and are under the MIT license.",
+    "The brand manual embeds the fonts Outfit, Inter and Fraunces, under the SIL Open Font License 1.1. The voices were made with CMU Flite."
+  ],
+  "limits": [
+    "Pixel distances are the agent's estimates from the pictures. They are not exact measurements.",
+    "These are four recorded questions about a small set of files. They do not show how accurate the answers are in general."
+  ]
+}

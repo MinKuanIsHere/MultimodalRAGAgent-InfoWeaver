@@ -1,0 +1,12 @@
+{
+  "question": "Does the title card in my clip follow the spacing rule of the Example Co. style guide?",
+  "lead_video": "/path/to/clip.mp4",
+  "lead_seconds": 6,
+  "still_seconds": 4,
+  "video_name": "Media/clip.mp4",
+  "documents": {"/path/to/style-guide.pdf": "Media/style-guide.pdf"},
+  "cases": [
+    {"id": "case-1", "image": "/path/to/card-a.png", "truth": "Yes. The space around the title is large enough."},
+    {"id": "case-2", "image": "/path/to/card-b.png", "truth": "No. The title is too close to the picture."}
+  ]
+}

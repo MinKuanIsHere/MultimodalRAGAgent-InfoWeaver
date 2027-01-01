@@ -1,0 +1,34 @@
+[
+  {
+    "item": "clearspace",
+    "question": "Look at the finished end card of the Warm Walks ad, the still picture from about second 9 to the end. Does the logo there have the clearspace that the brand manual requires?",
+    "expected": "answered",
+    "truth": "No. The brand manual requires at least X of empty space on all four sides of the logo, and X is half the width of the symbol. On the finished end card the tagline \"Warm walks start here.\" is directly below the logo, at only about a quarter of X, so the clearspace below the logo is too small.",
+    "reason": "The film is drawn by a program. At 1920 x 1080 the symbol is 220 px wide, so X is 110 px. The letters of the tagline start 26 px below the logo, which is 0.24 X. The left side (150 px), the top (300 px) and the right side are large enough. build/verify.mjs measures these numbers in the finished MP4.",
+    "files": ["brand-manual.pdf", "warm-walks-ad.mp4"]
+  },
+  {
+    "item": "launch-day",
+    "question": "For the Warm Walks launch: how many Ember Flasks should we bring, where does it take place, and at what time does setup start?",
+    "expected": "answered",
+    "truth": "Bring 160 Ember Flasks (120 from the campaign plan plus 40 more from the email). The launch is in the Old Boathouse in Harrowmere, and setup starts at 07:30.",
+    "reason": "The campaign plan says 120 flasks, Market Square and 08:00. The later email moves the launch to the Old Boathouse, adds 40 flasks and says that the calendar has the right times. The calendar says 07:30, and the meeting notes say that the calendar is right when the two differ. The plan alone gives three wrong answers.",
+    "files": ["campaign-plan.docx", "launch-moves-indoors.eml", "launch-day.ics"]
+  },
+  {
+    "item": "hot-for-12-hours",
+    "question": "At about which second of the Warm Walks ad do the words \"Hot for 12 hours\" first appear on the screen, and what colour is the flask in that shot?",
+    "expected": "answered",
+    "truth": "The words appear at about second 4 (at 3.8 seconds; any time from 3 to 5 seconds is correct). The flask in that shot is orange, the colour that the brand calls Ember.",
+    "reason": "In the film program the shot starts at 3.0 s and the words appear at 3.8 s. The voice says other words, so the time can only be found in the pictures. The platform looks at selected frames, so one second of difference is accepted.",
+    "files": ["warm-walks-ad.mp4"]
+  },
+  {
+    "item": "film-cost",
+    "question": "How much did it cost to produce the Warm Walks ad film?",
+    "expected": "insufficient",
+    "truth": "The files do not say what the film cost. The campaign plan says only that the film is not part of the launch budget of £455 and has a separate contract.",
+    "reason": "No file has a price for the film. The budget of £455 and the price of £38 are close by, but both are for something else. The correct behaviour is to say that the files do not contain the answer: status `insufficient`.",
+    "files": ["campaign-plan.docx"]
+  }
+]

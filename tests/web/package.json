@@ -1,0 +1,19 @@
+{
+  "name": "infoweaver-web-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "mock": "node mock-server.mjs",
+    "pretest": "node fixtures/build.mjs",
+    "test": "node --test --test-concurrency=3 --test-timeout=50000 *.test.mjs",
+    "live": "node live-check.mjs",
+    "live:measure": "node live-measure.mjs",
+    "live:metrics": "node live-metrics.mjs",
+    "live:upload": "node live-upload.mjs",
+    "live:ask": "node live-ask.mjs",
+    "screenshots": "node screenshots.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

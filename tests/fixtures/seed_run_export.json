@@ -1,0 +1,341 @@
+{
+  "run": {
+    "id": "seedrun",
+    "question": "停電時要換上哪一種燈籠？需要幾顆電池？影片裡示範的是同一種嗎？",
+    "agent": "builtin",
+    "status": "answered",
+    "answer": "停電時改用藍色備用燈籠，需要 2 顆 AA 電池。影片 2 到 4 秒掛上的也是藍色燈籠，和手冊一致。",
+    "citations": [
+      "991a0dd69468-2",
+      "e11999d8e264-2"
+    ],
+    "started_at": "2026-01-15T10:00:00.880Z",
+    "finished_at": "2026-01-15T10:00:04.711Z",
+    "usage": {
+      "tool_calls": 4,
+      "model_calls": 4,
+      "input_tokens": 4000,
+      "output_tokens": 240
+    }
+  },
+  "events": [
+    {
+      "seq": 15,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:00.880Z",
+      "type": "run.started",
+      "payload": {
+        "id": "seedrun",
+        "question": "停電時要換上哪一種燈籠？需要幾顆電池？影片裡示範的是同一種嗎？",
+        "agent": "builtin",
+        "status": "running",
+        "answer": null,
+        "citations": [],
+        "started_at": "2026-01-15T10:00:00.880Z",
+        "finished_at": null,
+        "usage": {}
+      }
+    },
+    {
+      "seq": 16,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:01.780Z",
+      "type": "model.called",
+      "payload": {
+        "purpose": "agent",
+        "model": "sample-model",
+        "ms": 900,
+        "input_tokens": 400,
+        "output_tokens": 60,
+        "error": null,
+        "thinking": "問題有三個部分：燈籠的種類、電池數量，還有影片裡的燈籠。先搜尋停電和備用燈籠。",
+        "thinking_truncated": false
+      }
+    },
+    {
+      "seq": 17,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:01.820Z",
+      "type": "tool.called",
+      "payload": {
+        "call_id": "call1",
+        "tool": "search",
+        "args": {
+          "query": "停電 備用燈籠 電池",
+          "limit": 8
+        }
+      }
+    },
+    {
+      "seq": 18,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:01.855Z",
+      "type": "tool.returned",
+      "payload": {
+        "call_id": "call1",
+        "tool": "search",
+        "ms": 35,
+        "summary": "Found 3 units",
+        "unit_ids": [
+          "991a0dd69468-2",
+          "e11999d8e264-2",
+          "e11999d8e264-4"
+        ],
+        "asset_ids": [],
+        "error": null
+      }
+    },
+    {
+      "seq": 19,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:02.755Z",
+      "type": "model.called",
+      "payload": {
+        "purpose": "agent",
+        "model": "sample-model",
+        "ms": 900,
+        "input_tokens": 800,
+        "output_tokens": 60,
+        "error": null,
+        "thinking": "手冊的「停電處理」最相關。搜尋結果只是摘錄，要讀完整內容才能引用。",
+        "thinking_truncated": false
+      }
+    },
+    {
+      "seq": 20,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:02.795Z",
+      "type": "tool.called",
+      "payload": {
+        "call_id": "call2",
+        "tool": "read",
+        "args": {
+          "unit_id": "991a0dd69468-2",
+          "before": 0,
+          "after": 0
+        }
+      }
+    },
+    {
+      "seq": 21,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:02.803Z",
+      "type": "tool.returned",
+      "payload": {
+        "call_id": "call2",
+        "tool": "read",
+        "ms": 8,
+        "summary": "guide.md, 停電處理",
+        "unit_ids": [
+          "991a0dd69468-2"
+        ],
+        "asset_ids": [],
+        "error": null
+      }
+    },
+    {
+      "seq": 22,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:03.703Z",
+      "type": "model.called",
+      "payload": {
+        "purpose": "agent",
+        "model": "sample-model",
+        "ms": 900,
+        "input_tokens": 1200,
+        "output_tokens": 60,
+        "error": null,
+        "thinking": null,
+        "thinking_truncated": false
+      }
+    },
+    {
+      "seq": 23,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:03.743Z",
+      "type": "tool.called",
+      "payload": {
+        "call_id": "call3",
+        "tool": "view",
+        "args": {
+          "unit_id": "e11999d8e264-2"
+        }
+      }
+    },
+    {
+      "seq": 24,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:03.765Z",
+      "type": "tool.returned",
+      "payload": {
+        "call_id": "call3",
+        "tool": "view",
+        "ms": 22,
+        "summary": "hanging.mp4, 0:02–0:04 · 320×180",
+        "unit_ids": [
+          "e11999d8e264-2"
+        ],
+        "asset_ids": [
+          "b57bb7aec8747d6d"
+        ],
+        "error": null
+      }
+    },
+    {
+      "seq": 25,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:04.665Z",
+      "type": "model.called",
+      "payload": {
+        "purpose": "agent",
+        "model": "sample-model",
+        "ms": 900,
+        "input_tokens": 1600,
+        "output_tokens": 60,
+        "error": null,
+        "thinking": "手冊寫藍色備用燈籠和 2 顆 AA 電池。\n影片 0:02 到 0:04 的畫面也是藍色燈籠，兩者一致，可以回答。",
+        "thinking_truncated": false
+      }
+    },
+    {
+      "seq": 26,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:04.705Z",
+      "type": "tool.called",
+      "payload": {
+        "call_id": "call4",
+        "tool": "submit",
+        "args": {
+          "answer": "停電時改用藍色備用燈籠，需要 2 顆 AA 電池。影片 2 到 4 秒掛上的也是藍色燈籠，和手冊一致。",
+          "citations": [
+            "991a0dd69468-2",
+            "e11999d8e264-2"
+          ],
+          "status": "answered"
+        }
+      }
+    },
+    {
+      "seq": 27,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:04.711Z",
+      "type": "tool.returned",
+      "payload": {
+        "call_id": "call4",
+        "tool": "submit",
+        "ms": 6,
+        "summary": "Accepted 2 citations",
+        "unit_ids": [
+          "991a0dd69468-2",
+          "e11999d8e264-2"
+        ],
+        "asset_ids": [],
+        "error": null
+      }
+    },
+    {
+      "seq": 28,
+      "stream": "run:seedrun",
+      "ts": "2026-01-15T10:00:04.711Z",
+      "type": "run.finished",
+      "payload": {
+        "id": "seedrun",
+        "question": "停電時要換上哪一種燈籠？需要幾顆電池？影片裡示範的是同一種嗎？",
+        "agent": "builtin",
+        "status": "answered",
+        "answer": "停電時改用藍色備用燈籠，需要 2 顆 AA 電池。影片 2 到 4 秒掛上的也是藍色燈籠，和手冊一致。",
+        "citations": [
+          "991a0dd69468-2",
+          "e11999d8e264-2"
+        ],
+        "started_at": "2026-01-15T10:00:00.880Z",
+        "finished_at": "2026-01-15T10:00:04.711Z",
+        "usage": {
+          "tool_calls": 4,
+          "model_calls": 4,
+          "input_tokens": 4000,
+          "output_tokens": 240
+        }
+      }
+    }
+  ],
+  "units": [
+    {
+      "id": "991a0dd69468-2",
+      "source_id": "991a0dd69468",
+      "seq": 2,
+      "kind": "text",
+      "text": "停電時改用藍色備用燈籠。備用燈籠使用 2 顆 AA 電池，並掛在步道入口。",
+      "locator": {
+        "heading": "停電處理"
+      },
+      "asset_id": null,
+      "origin": "extracted"
+    },
+    {
+      "id": "e11999d8e264-2",
+      "source_id": "e11999d8e264",
+      "seq": 2,
+      "kind": "frame",
+      "text": "木架中央掛上一盞藍色燈籠。",
+      "locator": {
+        "t_start": 2.0,
+        "t_end": 4.0
+      },
+      "asset_id": "b57bb7aec8747d6d",
+      "origin": "vlm"
+    },
+    {
+      "id": "e11999d8e264-4",
+      "source_id": "e11999d8e264",
+      "seq": 4,
+      "kind": "transcript",
+      "text": "停電了，我們把備用燈籠掛上去。",
+      "locator": {
+        "t_start": 0.0,
+        "t_end": 4.0
+      },
+      "asset_id": null,
+      "origin": "asr"
+    }
+  ],
+  "sources": [
+    {
+      "id": "991a0dd69468",
+      "path": "guide.md",
+      "media_type": "text/markdown",
+      "sha256": "09d46d5a7656acc125b778c4f1f831810abfd3577671c938694f37d3f89e42e8",
+      "size": 334,
+      "status": "indexed",
+      "error": null,
+      "parser": "markdown",
+      "units": 3
+    },
+    {
+      "id": "e11999d8e264",
+      "path": "hanging.mp4",
+      "media_type": "video/mp4",
+      "sha256": "632e7bc28f0850183ccbb25422ed6a16cfc6424d1b26a7176b75b7cf7a8a3a4a",
+      "size": 4145,
+      "status": "indexed",
+      "error": null,
+      "parser": "video",
+      "units": 4
+    }
+  ],
+  "assets": [
+    {
+      "id": "b57bb7aec8747d6d",
+      "source_id": "e11999d8e264",
+      "kind": "frame",
+      "path": "assets/e11999d8e264/b57bb7aec8747d6d.png",
+      "width": 320,
+      "height": 180,
+      "locator": {
+        "t_start": 2.0,
+        "t_end": 4.0
+      },
+      "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAIAAABqhmJGAAACRklEQVR42u3asQ2AMAxFQY+RgiFSUmQMhqFm2MyBlLQMgK2TboJvvSqJdnQgqTABCBgQMCBgEDAgYEDAgIBBwICAAQGDgAEBAwIGBAwCBgQMCBgQMAgYEDAgYBAwIGBAwICAQcCAgAEBAyvg+zqBpAQMAgYEDAgYBAwIGBAw8BWwp/DC9o3t4CcWAkbACBgBI2AELGAEjIARMAJGwAhYwAgYASNgBIyAEbCAETACRsAIGAEjYAGbQMAIGAEjYASMgBGwgBEwAkbACBgBI+A0xjN/xUUEjIARsIAFjIAFLGABI2AEjIARsIAFLGAELGABI2AELGABI2ABC1jACBgBI2AELGABI2ABC1jACBgBI2AELGABCxgBC1jACBgBC1jACFjAAhYwAkbACBgBC1jAAkbAAhYwAkbACBgBC1jAAkbAAhYwAkbAAhYwAhawgAWMgBEwAkbAAhawgBGwgAWMgBGwgAWMgAUsYAEjYEcRMAJGwAIWMAIWsIAFjIARMAJGwAIWsIARsIAFjIARsIAFjIAFLGABI2AEjIARsIAFLGATCFjAAkbACBgBI2ABC1jACFjAAkbACFjAAkbAAhawgBEwAkbACFjAAhYwAhawgBEwAkbACFjAAhYwAhawgAEBAwIGAQMCBgQMAgYEDAgYEDAIGBAwIGBAwCBgQMCAgEHAgIABAQMCBgEDAgYEDAK2AggYEDAgYBAwIGBAwICAQcCAgAEBg4ABAQMCBgQMAgYEDAgYEDAIGBAwIGAQMCBgQMCAgKGoFx9/rfNLo2EPAAAAAElFTkSuQmCC"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+# Started through the Makefile, which sets the project name and these variables.
+services:
+  app:
+    build: .
+    init: true
+    user: "${HOST_UID:?use make}:${HOST_GID:?use make}"
+    ports:
+      - "127.0.0.1:${PORT:?use make}:8080"
+    # For a model service on this computer. Docker on Linux does not add the name by itself.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      # Empty values fall back to the defaults in infoweaver/core/config.py.
+      # settings.example explains them.
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      MODEL_TIMEOUT: ${MODEL_TIMEOUT:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      VISION_MODEL: ${VISION_MODEL:-}
+      EMBED_MODEL: ${EMBED_MODEL:-}
+      ASR_MODEL: ${ASR_MODEL:-}
+      INGEST_CONCURRENCY: ${INGEST_CONCURRENCY:-}
+      MAX_TOOL_CALLS: ${MAX_TOOL_CALLS:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-}
+    volumes:
+      - ./infoweaver:/app/infoweaver:ro
+      - ${DATA_DIR:?use make}:/data:ro
+      - ${STATE_DIR:?use make}:/state
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped

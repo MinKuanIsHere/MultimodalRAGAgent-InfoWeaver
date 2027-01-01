@@ -1,0 +1,7 @@
+*
+!pyproject.toml
+!infoweaver/**
+**/__pycache__
+**/*.pyc
+**/*.env
+**/.env*
